@@ -12,6 +12,8 @@
   var LABEL = 'block text-sm font-medium text-dark mb-1.5';
   var BUTTON = 'inline-flex items-center justify-center gap-2 px-8 py-3 bg-primary text-white font-medium rounded-lg hover:bg-primary-dark transition-all duration-200 hover:scale-[1.03] disabled:opacity-60 disabled:cursor-not-allowed';
   var IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  var EXT_LABEL = { pdf: 'PDF', jpg: 'JPG', jpeg: 'JPG', png: 'PNG', webp: 'WEBP', doc: 'DOC', docx: 'DOCX' };
+  var AUTOCOMPLETE = { full_name: 'name', email: 'email', phone: 'tel', whatsapp: 'tel', address: 'street-address', dob: 'bday' };
   var schemaCache = {};
   var uid = 0;
 
@@ -184,25 +186,19 @@
 
     schema.fields.forEach(function (f) {
       var fid = 'tff-' + schema.id + '-' + f.name + '-' + (++uid);
+      if (f.section) grid.appendChild(el('div', { class: 'tff-sec' }, [el('h4', { text: f.section })]));
       var wrap = el('div', { class: 'tff-field' + (f.width === 'half' ? ' tff-half' : ''), 'data-field': f.name });
       var req = f.required ? el('span', { class: 'tff-req', 'aria-hidden': 'true', text: ' *' }) : null;
       var errId = fid + '-err', helpId = fid + '-help';
       var described = (f.help ? helpId + ' ' : '') + errId;
 
-      if (f.type === 'photo') {
-        wrap.appendChild(el('span', { class: LABEL, id: fid + '-lbl' }, [f.label, req]));
-        wrap.appendChild(photoInput(f, fid, described));
-      } else if (f.type === 'radio') {
-        var fs = el('fieldset', { class: 'tff-radios', 'aria-describedby': described });
-        fs.appendChild(el('legend', { class: LABEL }, [f.label, req]));
-        (f.options || []).forEach(function (o, i) {
-          fs.appendChild(el('label', { class: 'tff-radio' }, [
-            el('input', { type: 'radio', name: f.name, value: o, required: f.required && i === 0 }), ' ' + o
-          ]));
-        });
-        wrap.appendChild(fs);
+      if (f.type === 'photo' || f.type === 'file') {
+        wrap.appendChild(el('span', { class: LABEL, id: fid + '-lbl' }, [f.label, req, f.required ? null : el('span', { class: 'tff-opt-tag', text: ' (optional)' })]));
+        wrap.appendChild(f.type === 'photo' ? photoInput(f, fid, described) : docInput(f, fid, described));
+      } else if (f.type === 'radio' || f.type === 'checkbox') {
+        wrap.appendChild(choiceInput(f, fid, described, req));
       } else {
-        wrap.appendChild(el('label', { class: LABEL, for: fid }, [f.label, req]));
+        wrap.appendChild(el('label', { class: LABEL, for: fid }, [f.label, req, f.required ? null : el('span', { class: 'tff-opt-tag', text: ' (optional)' })]));
         var input;
         var common = { id: fid, name: f.name, class: INPUT, required: !!f.required, 'aria-describedby': described, placeholder: f.placeholder || null };
         if (f.type === 'textarea') {
@@ -215,14 +211,16 @@
           input = el('input', Object.assign(common, {
             type: t,
             maxlength: t === 'number' || t === 'date' ? null : (f.max || 150),
-            min: t === 'number' ? f.min : null, max: t === 'number' ? f.max : null,
-            autocomplete: { full_name: 'name', email: 'email', phone: 'tel' }[f.name] || null,
-            inputmode: t === 'tel' ? 'tel' : null
+            min: t === 'number' ? f.min : (t === 'date' && f.past ? '1900-01-01' : null),
+            max: t === 'number' ? f.max : (t === 'date' && f.past ? yesterday() : null),
+            autocomplete: AUTOCOMPLETE[f.name] || null,
+            inputmode: t === 'tel' ? 'tel' : (f.format === 'cnic' ? 'numeric' : null)
           }));
+          if (f.format === 'cnic') input.addEventListener('input', function () { formatCnic(input); });
         }
         wrap.appendChild(input);
       }
-      if (f.help && f.type !== 'photo') wrap.appendChild(el('p', { class: 'tff-help', id: helpId, text: f.help }));
+      if (f.help && f.type !== 'photo' && f.type !== 'file') wrap.appendChild(el('p', { class: 'tff-help', id: helpId, text: f.help }));
       wrap.appendChild(el('p', { class: 'tff-error', id: errId, role: 'alert', 'aria-live': 'polite' }));
       grid.appendChild(wrap);
     });
@@ -238,11 +236,114 @@
     form.appendChild(el('div', { class: 'tff-actions' }, [btn, el('p', { class: 'tff-privacy', text: 'Your information is kept private and is only used by TTT Global Services to process your registration.' })]));
 
     form.addEventListener('submit', function (e) { e.preventDefault(); submit(form, schema, node); });
-    form.addEventListener('input', function (e) { if (e.target.name) clearError(form, e.target.name); });
-    form.addEventListener('change', function (e) { if (e.target.name) clearError(form, e.target.name); });
+    form.addEventListener('input', function (e) { clearFor(form, e.target); });
+    form.addEventListener('change', function (e) { clearFor(form, e.target); });
 
     node.innerHTML = '';
     node.appendChild(form);
+  }
+
+  function yesterday() { var d = new Date(Date.now() - 864e5); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+
+  // 12345-1234567-1 while typing (digits only, dashes added automatically)
+  function formatCnic(input) {
+    var d = input.value.replace(/\D/g, '').slice(0, 13);
+    var v = d.length > 12 ? d.slice(0, 5) + '-' + d.slice(5, 12) + '-' + d.slice(12) : d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d;
+    if (v !== input.value) input.value = v;
+  }
+
+  /* radio group or checkbox group, optionally with an "Other" choice that reveals a text box */
+  function choiceInput(f, fid, described, req) {
+    var multi = f.type === 'checkbox';
+    var fs = el('fieldset', { class: 'tff-choices', 'aria-describedby': described });
+    fs.appendChild(el('legend', { class: LABEL }, [f.label, req]));
+    var opts = (f.options || []).slice();
+    if (f.other) opts.push('Other');
+    var wide = opts.some(function (o) { return o.length > 24; });
+    var short = !wide && opts.length > 3 && opts.every(function (o) { return o.length <= 12; });
+    var grid = el('div', { class: 'tff-options' + (wide ? ' tff-options-wide' : short ? ' tff-options-short' : '') });
+    opts.forEach(function (o) {
+      grid.appendChild(el('label', { class: 'tff-opt' + (multi ? ' tff-opt-check' : '') }, [
+        el('input', { type: multi ? 'checkbox' : 'radio', name: multi ? f.name + '[]' : f.name, value: o }),
+        el('span', { class: 'tff-opt-mark', 'aria-hidden': 'true' }),
+        el('span', { class: 'tff-opt-text', text: o })
+      ]));
+    });
+    fs.appendChild(grid);
+    if (f.other) {
+      var otherId = fid + '-other';
+      var other = el('input', { type: 'text', id: otherId, name: f.name + '_other', class: INPUT, maxlength: 100, placeholder: f.other_placeholder || 'Please specify', 'aria-label': f.label + ': please specify "Other"', disabled: true });
+      var box = el('div', { class: 'tff-other', hidden: true }, [other]);
+      fs.appendChild(box);
+      fs.addEventListener('change', function () {
+        var on = !!fs.querySelector('input[value="Other"]:checked');
+        if (on === !box.hidden) return;
+        box.hidden = !on; other.disabled = !on;
+        if (on) setTimeout(function () { other.focus(); }, 30);
+      });
+      fs._reset = function () { box.hidden = true; other.disabled = true; other.value = ''; };
+    }
+    return fs;
+  }
+
+  /* any-document upload (B Form): PDF, image or Word file */
+  function docInput(f, fid, described) {
+    var maxMb = f.max_mb || 10;
+    var exts = (f.extensions || ['pdf']).map(function (e) { return e.toLowerCase(); });
+    var input = el('input', { type: 'file', id: fid, name: f.name, accept: f.accept || exts.map(function (e) { return '.' + e; }).join(','), class: 'tff-file', 'aria-describedby': described, 'aria-labelledby': fid + '-lbl' });
+    var drop = el('label', { class: 'tff-drop tff-drop-doc', for: fid }, [
+      el('span', { class: 'tff-drop-ico tff-ico-doc', 'aria-hidden': 'true' }),
+      el('span', { class: 'tff-drop-title' }, [el('strong', { text: 'Click to upload' }), ' or drag and drop']),
+      el('span', { class: 'tff-drop-help', id: fid + '-help', text: f.help || ('Up to ' + maxMb + ' MB') })
+    ]);
+    var badge = el('span', { class: 'tff-doc-badge', 'aria-hidden': 'true' });
+    var img = el('img', { class: 'tff-preview-img', alt: 'Preview of your selected file', hidden: true });
+    var name = el('strong', { class: 'tff-preview-name' });
+    var meta = el('span', { class: 'tff-preview-meta' });
+    var change = el('label', { class: 'tff-link', for: fid, text: 'Change file' });
+    var remove = el('button', { type: 'button', class: 'tff-link tff-link-muted', text: 'Remove' });
+    var preview = el('div', { class: 'tff-preview', hidden: true }, [badge, img, el('div', { class: 'tff-preview-info' }, [name, meta, el('div', { class: 'tff-preview-actions' }, [change, remove])])]);
+    var box = el('div', { class: 'tff-photo tff-doc' }, [input, drop, preview]);
+    var url = null;
+
+    function show(file) {
+      var err = checkDoc(file, exts, maxMb, f.label);
+      var form = input.form;
+      if (err) { input.value = ''; reset(); setError(form, f.name, err); return; }
+      var ext = extOf(file.name);
+      if (url) { URL.revokeObjectURL(url); url = null; }
+      if (IMG_TYPES.indexOf(file.type) !== -1) { url = URL.createObjectURL(file); img.src = url; img.hidden = false; badge.hidden = true; }
+      else { img.hidden = true; img.removeAttribute('src'); badge.hidden = false; badge.textContent = EXT_LABEL[ext] || ext.toUpperCase(); badge.setAttribute('data-ext', ext); }
+      name.textContent = file.name; meta.textContent = fmtSize(file.size) + ' · ' + (EXT_LABEL[ext] || ext.toUpperCase());
+      drop.hidden = true; preview.hidden = false;
+      clearError(form, f.name);
+    }
+    function reset() { if (url) URL.revokeObjectURL(url); url = null; img.removeAttribute('src'); preview.hidden = true; drop.hidden = false; }
+
+    input.addEventListener('change', function () { if (input.files && input.files[0]) show(input.files[0]); else reset(); });
+    remove.addEventListener('click', function () { input.value = ''; reset(); input.focus(); });
+    ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('tff-drag'); }); });
+    ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('tff-drag'); }); });
+    drop.addEventListener('drop', function (e) {
+      var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!file) return;
+      try { var dt = new DataTransfer(); dt.items.add(file); input.files = dt.files; } catch (x) { /* very old browsers: use the picker */ }
+      show(file);
+    });
+    box._reset = function () { input.value = ''; reset(); };
+    return box;
+  }
+
+  function extOf(n) { var m = /\.([a-z0-9]+)$/i.exec(n || ''); return m ? m[1].toLowerCase() : ''; }
+  function checkDoc(file, exts, maxMb, label) {
+    if (!file) return null;
+    if (exts.indexOf(extOf(file.name)) === -1) {
+      var names = []; exts.forEach(function (e) { var l = EXT_LABEL[e] || e.toUpperCase(); if (names.indexOf(l) === -1) names.push(l); });
+      return 'Please choose a ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : names[0]) + ' file.';
+    }
+    if (file.size > maxMb * 1024 * 1024) return 'This file is ' + fmtSize(file.size) + '. The maximum size is ' + maxMb + ' MB.';
+    if (!file.size) return 'This file is empty.';
+    return null;
   }
 
   function photoInput(f, fid, described) {
@@ -297,6 +398,7 @@
 
   /* ---------- validation + errors ---------- */
   function field(form, name) { return form.querySelector('[data-field="' + name + '"]'); }
+  function clearFor(form, target) { var w = target && target.closest && target.closest('[data-field]'); if (w) clearError(form, w.getAttribute('data-field')); }
   function setError(form, name, msg) {
     var w = field(form, name); if (!w) return;
     w.classList.add('tff-invalid');
@@ -318,22 +420,36 @@
     var errors = {};
     schema.fields.forEach(function (f) {
       var label = f.label || f.name;
-      if (f.type === 'photo') {
-        var inp = form.querySelector('input[name="' + f.name + '"]');
-        var file = inp && inp.files && inp.files[0];
+      var inp, file, e;
+      if (f.type === 'photo' || f.type === 'file') {
+        inp = form.querySelector('input[name="' + f.name + '"]');
+        file = inp && inp.files && inp.files[0];
         if (!file) { if (f.required) errors[f.name] = 'Please upload your ' + label.toLowerCase() + '.'; return; }
-        var e = checkImage(file, f.max_mb || 5, label); if (e) errors[f.name] = e;
+        e = f.type === 'photo' ? checkImage(file, f.max_mb || 5, label) : checkDoc(file, (f.extensions || ['pdf']).map(function (x) { return x.toLowerCase(); }), f.max_mb || 10, label);
+        if (e) errors[f.name] = e;
+        return;
+      }
+      var other = f.other ? form.elements[f.name + '_other'] : null;
+      var otherMissing = function () { return other && !String(other.value).trim(); };
+      if (f.type === 'checkbox') {
+        var picked = form.querySelectorAll('input[name="' + f.name + '[]"]:checked');
+        if (!picked.length) { if (f.required) errors[f.name] = 'Please select at least one option for ' + label + '.'; return; }
+        if (form.querySelector('input[name="' + f.name + '[]"][value="Other"]:checked') && otherMissing()) errors[f.name] = 'Please specify your "Other" choice for ' + label + '.';
         return;
       }
       var v;
       if (f.type === 'radio') { var c = form.querySelector('input[name="' + f.name + '"]:checked'); v = c ? c.value : ''; }
       else { var i = form.elements[f.name]; v = i ? String(i.value).trim() : ''; }
-      if (!v) { if (f.required) errors[f.name] = label + ' is required.'; return; }
+      if (!v) { if (f.required) errors[f.name] = (f.type === 'radio' ? 'Please choose your ' + label.toLowerCase() + '.' : label + ' is required.'); return; }
+      if (v === 'Other' && otherMissing()) errors[f.name] = 'Please specify your "Other" choice for ' + label + '.';
       if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) errors[f.name] = 'Please enter a valid email address.';
       if (f.type === 'tel') { var d = v.replace(/\D/g, ''); if (!/^\+?[0-9 ()\-]{7,20}$/.test(v) || d.length < 7 || d.length > 15) errors[f.name] = 'Please enter a valid phone number.'; }
+      if (f.format === 'cnic' && (v.replace(/\D/g, '').length !== 13 || /[^0-9\- ]/.test(v))) errors[f.name] = 'Please enter a valid 13-digit CNIC, e.g. 12345-1234567-1.';
+      if (f.type === 'date' && f.past && (v >= todayIso() || v < '1900-01-01')) errors[f.name] = 'Please enter a valid ' + label.toLowerCase() + ' (it must be in the past).';
     });
     return errors;
   }
+  function todayIso() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 
   function showErrors(form, errors) {
     var first = null;
@@ -366,7 +482,7 @@
     fetch(API + 'submit.php?form=' + encodeURIComponent(schema.id), { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } })
       .then(function (res) {
         return res.json().catch(function () {
-          throw new Error(res.status === 413 ? 'The photo is too large. Please choose a smaller one.' : 'Unexpected server response. Please try again.');
+          throw new Error(res.status === 413 ? 'The files are too large. Please choose smaller files.' : 'Unexpected server response. Please try again.');
         });
       })
       .then(function (j) {
@@ -397,7 +513,7 @@
     ]);
     again.addEventListener('click', function () {
       form.reset();
-      Array.prototype.forEach.call(form.querySelectorAll('.tff-photo'), function (b) { if (b._reset) b._reset(); });
+      Array.prototype.forEach.call(form.querySelectorAll('.tff-photo,.tff-choices'), function (b) { if (b._reset) b._reset(); });
       var s = form.querySelector('.tff-status'); s.className = 'tff-status'; s.textContent = '';
       node.replaceChild(form, card);
       var first = form.querySelector('input,select,textarea'); if (first) first.focus();

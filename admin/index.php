@@ -6,7 +6,7 @@
 require dirname(__DIR__) . '/api/lib/bootstrap.php';
 require dirname(__DIR__) . '/api/lib/auth.php';
 
-const ADMIN_ASSET_VERSION = '4';
+const ADMIN_ASSET_VERSION = '5';
 
 // A link inside an old page (shown in the dashboard frame) pointed back to /admin/:
 // open the dashboard in the whole window instead of nesting it inside the frame.
@@ -175,7 +175,7 @@ $v = '?v=' . ADMIN_ASSET_VERSION;
     <section class="panel">
       <div class="toolbar">
         <div class="search">
-          <input type="search" id="search" placeholder="Search by name, phone, email, ID..." aria-label="Search submissions">
+          <input type="search" id="search" placeholder="Search by name, phone, CNIC, course, ID..." aria-label="Search submissions">
         </div>
         <select id="statusFilter" aria-label="Filter by status">
           <option value="">All statuses</option>

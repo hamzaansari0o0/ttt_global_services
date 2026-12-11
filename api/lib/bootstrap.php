@@ -139,7 +139,8 @@ function ttt_public_schema(array $form): array
     foreach ($form['fields'] as $f) {
         $pub = [];
         foreach (['name', 'type', 'label', 'required', 'placeholder', 'help', 'options', 'max', 'min',
-                  'max_mb', 'width', 'rows', 'accept'] as $k) {
+                  'max_mb', 'width', 'rows', 'accept', 'section', 'other', 'other_placeholder', 'past',
+                  'format', 'whatsapp', 'extensions'] as $k) {
             if (array_key_exists($k, $f)) {
                 $pub[$k] = $f[$k];
             }
@@ -149,6 +150,7 @@ function ttt_public_schema(array $form): array
     return [
         'id'           => $form['id'],
         'title'        => $form['title'] ?? '',
+        'subtitle'     => $form['subtitle'] ?? '',
         'submit_label' => $form['submit_label'] ?? 'Submit',
         'success'      => $form['success_message'] ?? 'Thank you! Your form has been submitted.',
         'fields'       => $fields,
@@ -345,8 +347,11 @@ function ttt_store_image(array $file, array $field, string $dir): array
     $original = ttt_clean_text((string) ($file['name'] ?? ''));
     return [[
         'file'          => $name,
+        'dir'           => $dir,
+        'kind'          => 'image',
         'thumb'         => $thumb,
         'mime'          => $type['mime'],
+        'ext'           => $type['ext'],
         'size'          => $size,
         'width'         => $w,
         'height'        => $h,
@@ -354,10 +359,191 @@ function ttt_store_image(array $file, array $field, string $dir): array
     ], null];
 }
 
-/** Remove a stored photo and its thumbnail (used when a submission is rejected, a photo is replaced or a record is deleted). */
+/** Document types accepted by 'file' fields, recognised by their content (never by the name alone). */
+const TTT_DOC_TYPES = [
+    'pdf'  => ['mime' => 'application/pdf',    'label' => 'PDF'],
+    'jpg'  => ['mime' => 'image/jpeg',         'label' => 'JPG'],
+    'png'  => ['mime' => 'image/png',          'label' => 'PNG'],
+    'webp' => ['mime' => 'image/webp',         'label' => 'WEBP'],
+    'doc'  => ['mime' => 'application/msword', 'label' => 'DOC'],
+    'docx' => ['mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'label' => 'DOCX'],
+];
+
+/** Detects the real type of an uploaded document from its first bytes. Returns an extension key of TTT_DOC_TYPES or null. */
+function ttt_detect_document(string $path): ?string
+{
+    $fh = @fopen($path, 'rb');
+    if (!$fh) {
+        return null;
+    }
+    $head = (string) fread($fh, 16);
+    fclose($fh);
+    if (strncmp($head, '%PDF-', 5) === 0) {
+        return 'pdf';
+    }
+    if (strncmp($head, "\xFF\xD8\xFF", 3) === 0) {
+        return 'jpg';
+    }
+    if (strncmp($head, "\x89PNG\r\n\x1A\n", 8) === 0) {
+        return 'png';
+    }
+    if (strncmp($head, 'RIFF', 4) === 0 && substr($head, 8, 4) === 'WEBP') {
+        return 'webp';
+    }
+    if (strncmp($head, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", 8) === 0) {
+        return 'doc';                                   // classic Word (OLE container)
+    }
+    if (strncmp($head, "PK\x03\x04", 4) === 0) {
+        // DOCX is a zip that contains word/document.xml (the name is stored as plain text in the zip)
+        $data = (string) @file_get_contents($path, false, null, 0, 12 * 1024 * 1024);
+        return strpos($data, 'word/document') !== false ? 'docx' : null;
+    }
+    return null;
+}
+
+/**
+ * Validate an uploaded document (B Form etc.) and move it into storage/uploads/<dir>/.
+ * Returns [record, error] like ttt_store_image().
+ */
+function ttt_store_document(array $file, array $field, string $dir): array
+{
+    $maxMb = $field['max_mb'] ?? 10;
+    $label = $field['label'] ?? 'File';
+    $allowed = array_map('strtolower', $field['extensions'] ?? array_keys(TTT_DOC_TYPES));
+    $labels = array_values(array_unique(array_map(function ($e) {
+        return TTT_DOC_TYPES[$e === 'jpeg' ? 'jpg' : $e]['label'] ?? strtoupper($e);
+    }, $allowed)));
+    $last = array_pop($labels);
+    $names = $labels ? implode(', ', $labels) . ' or ' . $last : $last;
+    $err = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+    if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+        return [null, 'The ' . $label . ' file is too large. Maximum size is ' . $maxMb . ' MB.'];
+    }
+    if ($err !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'] ?? '')) {
+        return [null, 'The ' . $label . ' file could not be uploaded. Please try again.'];
+    }
+    $size = (int) filesize($file['tmp_name']);
+    if ($size <= 0) {
+        return [null, 'The ' . $label . ' file is empty.'];
+    }
+    if ($size > (int) round($maxMb * 1024 * 1024)) {
+        return [null, 'The ' . $label . ' file is too large. Maximum size is ' . $maxMb . ' MB.'];
+    }
+    $original = substr(ttt_clean_text((string) ($file['name'] ?? '')), 0, 120);
+    $nameExt = strtolower(pathinfo($original, PATHINFO_EXTENSION));
+    $nameExt = $nameExt === 'jpeg' ? 'jpg' : $nameExt;
+    $real = ttt_detect_document($file['tmp_name']);
+    $allowedKeys = array_map(function ($e) { return $e === 'jpeg' ? 'jpg' : $e; }, $allowed);
+    if (!$real || !in_array($real, $allowedKeys, true)) {
+        return [null, 'Please upload a ' . $names . ' file.'];
+    }
+    // the name must agree with the content (a .pdf that is really something else is refused)
+    if ($nameExt !== '' && $nameExt !== $real && !($real === 'docx' && $nameExt === 'doc')) {
+        return [null, 'This file does not look like a real .' . $nameExt . ' file. Please upload a ' . $names . ' file.'];
+    }
+    $w = $h = null;
+    if (in_array($real, ['jpg', 'png', 'webp'], true)) {
+        $info = @getimagesize($file['tmp_name']);
+        if (!$info) {
+            return [null, 'This image could not be read. Please upload another file.'];
+        }
+        [$w, $h] = $info;
+    }
+
+    $target = TTT_UPLOAD_DIR . '/' . $dir;
+    ttt_ensure_dir($target);
+    $name = date('Ymd-His') . '-' . bin2hex(random_bytes(8)) . '.' . $real;
+    if (!move_uploaded_file($file['tmp_name'], $target . '/' . $name)) {
+        return [null, 'The ' . $label . ' file could not be saved. Please try again.'];
+    }
+    @chmod($target . '/' . $name, 0644);
+    return [[
+        'file'          => $name,
+        'dir'           => $dir,
+        'kind'          => in_array($real, ['jpg', 'png', 'webp'], true) ? 'image' : 'document',
+        'thumb'         => null,
+        'mime'          => TTT_DOC_TYPES[$real]['mime'],
+        'ext'           => $real,
+        'size'          => $size,
+        'width'         => $w,
+        'height'        => $h,
+        'original_name' => $original,
+    ], null];
+}
+
+/** Upload folder of a field: field 'dir', else the form's photo_dir, else the form id. */
+function ttt_field_dir(array $form, array $field): string
+{
+    $dir = (string) ($field['dir'] ?? $form['photo_dir'] ?? $form['id']);
+    return preg_match('/^[a-z0-9-]{1,60}$/', $dir) ? $dir : $form['id'];
+}
+
+/** Folder a stored file lives in (older records have no 'dir' and used the form's photo_dir). */
+function ttt_stored_dir(array $form, array $stored): string
+{
+    $dir = (string) ($stored['dir'] ?? $form['photo_dir'] ?? $form['id']);
+    return TTT_UPLOAD_DIR . '/' . (preg_match('/^[a-z0-9-]{1,60}$/', $dir) ? $dir : $form['id']);
+}
+
+function ttt_is_file_field(array $f): bool
+{
+    return in_array($f['type'] ?? '', ['photo', 'file'], true);
+}
+
+/**
+ * Stores the uploaded files of every photo/file field.
+ * $existing = files already on the record (admin edit): a required field is then satisfied by the current file.
+ * $remove   = names of optional file fields the admin chose to remove.
+ * Returns the newly stored files; adds messages to $errors. Nothing is stored once $errors is non-empty.
+ */
+function ttt_handle_uploads(array $form, array &$errors, ?array $existing = null, array $remove = []): array
+{
+    $stored = [];
+    foreach ($form['fields'] as $f) {
+        if (!ttt_is_file_field($f)) {
+            continue;
+        }
+        $name = $f['name'];
+        $upload = $_FILES[$name] ?? null;
+        if ($upload && is_array($upload['name'] ?? null)) {
+            $errors[$name] = 'Please upload one file only.';
+            continue;
+        }
+        $hasFile = $upload && ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if (!$hasFile) {
+            $keeps = $existing !== null && !empty($existing[$name]) && !in_array($name, $remove, true);
+            if (!empty($f['required']) && !$keeps) {
+                $errors[$name] = ($f['label'] ?? 'File') . ' is required.';
+            }
+            continue;
+        }
+        if ($errors) {
+            continue;                       // don't store files for a submission that will be rejected
+        }
+        $dir = ttt_field_dir($form, $f);
+        [$info, $err] = ($f['type'] === 'photo') ? ttt_store_image($upload, $f, $dir) : ttt_store_document($upload, $f, $dir);
+        if ($err) {
+            $errors[$name] = $err;
+        } else {
+            $stored[$name] = $info;
+        }
+    }
+    if ($errors) {
+        foreach ($stored as $info) {
+            ttt_delete_stored_image($form, $info);
+        }
+        return [];
+    }
+    return $stored;
+}
+
+/** Remove a stored file and its thumbnail (used when a submission is rejected, a file is replaced or a record is deleted). */
 function ttt_delete_stored_image(array $form, array $stored): void
 {
-    $dir = TTT_UPLOAD_DIR . '/' . ($form['photo_dir'] ?? $form['id']);
+    if (empty($stored['file'])) {
+        return;
+    }
+    $dir = ttt_stored_dir($form, $stored);
     @unlink($dir . '/' . basename($stored['file']));
     if (!empty($stored['thumb'])) {
         @unlink($dir . '/thumbs/' . basename($stored['thumb']));
@@ -413,11 +599,40 @@ function ttt_validate_fields(array $form, array $input): array
     foreach ($form['fields'] as $f) {
         $name = $f['name'];
         $type = $f['type'] ?? 'text';
-        if ($type === 'photo') {
+        if (ttt_is_file_field($f)) {
             continue;
         }
         $label = $f['label'] ?? $name;
         $required = !empty($f['required']);
+        $hasOther = !empty($f['other']) && in_array($type, ['radio', 'select', 'checkbox'], true);
+        $otherRaw = $input[$name . '_other'] ?? '';
+        $other = $hasOther && !is_array($otherRaw) ? ttt_clean_text((string) $otherRaw) : '';
+
+        if ($type === 'checkbox') {
+            $raw = $input[$name] ?? [];
+            $picked = array_map(function ($v) { return ttt_clean_text((string) $v); }, is_array($raw) ? $raw : [$raw]);
+            $choices = array_map('strval', $f['options'] ?? []);
+            if ($hasOther) {
+                $choices[] = 'Other';
+            }
+            $list = [];
+            foreach ($choices as $c) {                  // keep the order of the options, drop anything unknown
+                if (in_array($c, $picked, true)) {
+                    $list[] = $c;
+                }
+            }
+            if (count($list) !== count(array_unique(array_filter($picked, 'strlen')))) {
+                $errors[$name] = 'Please choose valid options for ' . $label . '.';
+            } elseif (!$list && $required) {
+                $errors[$name] = 'Please select at least one option for ' . $label . '.';
+            }
+            $values[$name] = $list;
+            if ($hasOther) {
+                ttt_check_other($f, in_array('Other', $list, true), $other, $values, $errors);
+            }
+            continue;
+        }
+
         $raw = $input[$name] ?? '';
         if (is_array($raw)) {
             $raw = '';
@@ -429,7 +644,19 @@ function ttt_validate_fields(array $form, array $input): array
                 $errors[$name] = $label . ' is required.';
             }
             $values[$name] = '';
+            if ($hasOther) {
+                $values[$name . '_other'] = '';
+            }
             continue;
+        }
+        if (($f['format'] ?? '') === 'cnic') {
+            $digits = preg_replace('/\D/', '', $value);
+            if (!preg_match('/^[0-9\- ]+$/', $value) || strlen($digits) !== 13) {
+                $errors[$name] = 'Please enter a valid 13-digit CNIC, e.g. 12345-1234567-1.';
+                $values[$name] = $value;
+                continue;
+            }
+            $value = substr($digits, 0, 5) . '-' . substr($digits, 5, 7) . '-' . substr($digits, 12, 1);
         }
         $max = (int) ($f['max'] ?? ($type === 'textarea' ? 2000 : 150));
         if (in_array($type, ['text', 'textarea', 'email', 'tel'], true) && ttt_strlen($value) > $max) {
@@ -461,16 +688,40 @@ function ttt_validate_fields(array $form, array $input): array
                 $d = DateTime::createFromFormat('Y-m-d', $value);
                 if (!$d || $d->format('Y-m-d') !== $value) {
                     $errors[$name] = 'Please enter a valid date.';
+                } elseif (!empty($f['past']) && ($value >= date('Y-m-d') || $value < '1900-01-01')) {
+                    $errors[$name] = 'Please enter a valid ' . strtolower($label) . ' (it must be in the past).';
                 }
                 break;
             case 'select':
             case 'radio':
-                if (!in_array($value, array_map('strval', $f['options'] ?? []), true)) {
+                $choices = array_map('strval', $f['options'] ?? []);
+                if ($hasOther) {
+                    $choices[] = 'Other';
+                }
+                if (!in_array($value, $choices, true)) {
                     $errors[$name] = 'Please choose a valid option for ' . $label . '.';
                 }
                 break;
         }
         $values[$name] = $value;
+        if ($hasOther) {
+            ttt_check_other($f, $value === 'Other', $other, $values, $errors);
+        }
     }
     return [$values, $errors];
+}
+
+/** The "Other" text box of a radio/select/checkbox field: required when "Other" is chosen, stored as <name>_other. */
+function ttt_check_other(array $f, bool $chosen, string $other, array &$values, array &$errors): void
+{
+    $name = $f['name'];
+    $values[$name . '_other'] = $chosen ? $other : '';
+    if (!$chosen || isset($errors[$name])) {
+        return;
+    }
+    if ($other === '') {
+        $errors[$name] = 'Please specify your "Other" choice for ' . ($f['label'] ?? $name) . '.';
+    } elseif (ttt_strlen($other) > 100) {
+        $errors[$name] = 'The "Other" text must be at most 100 characters.';
+    }
 }

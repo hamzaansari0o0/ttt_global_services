@@ -1,8 +1,8 @@
 <?php
 /**
  * POST /api/submit.php?form=training   (multipart/form-data)
- * Validates the submission against the form schema, stores the photo in
- * storage/uploads/<photo_dir>/ and appends the record to storage/submissions/<form>.json.
+ * Validates the submission against the form schema, stores uploaded files in
+ * storage/uploads/<field dir>/ and appends the record to storage/submissions/<form>.json.
  * Always answers with JSON: {ok:true, id, message} or {ok:false, message, errors:{field:msg}}.
  */
 require __DIR__ . '/lib/bootstrap.php';
@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 // Requests bigger than post_max_size arrive with empty $_POST/$_FILES
 if (empty($_POST) && empty($_FILES) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
-    ttt_json(['ok' => false, 'message' => 'The upload is too large. Please choose a smaller photo.'], 413);
+    ttt_json(['ok' => false, 'message' => 'The upload is too large. Please choose smaller files.'], 413);
 }
 
 $form = ttt_load_form((string) ($_GET['form'] ?? $_POST['_form'] ?? ''));
@@ -42,37 +42,10 @@ if (!ttt_rate_limit('submit-' . $form['id'], 6, 15 * 60, false)) {
 try {
     [$values, $errors] = ttt_validate_fields($form, $_POST);
 
-    // Image fields
-    $files = [];
-    foreach ($form['fields'] as $f) {
-        if (($f['type'] ?? '') !== 'photo') {
-            continue;
-        }
-        $name = $f['name'];
-        $upload = $_FILES[$name] ?? null;
-        $hasFile = $upload && ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
-        if (!$hasFile) {
-            if (!empty($f['required'])) {
-                $errors[$name] = ($f['label'] ?? 'Photo') . ' is required.';
-            }
-            continue;
-        }
-        if ($errors) {
-            continue;                       // don't store files for a submission that will be rejected
-        }
-        [$stored, $err] = ttt_store_image($upload, $f, $form['photo_dir'] ?? $form['id']);
-        if ($err) {
-            $errors[$name] = $err;
-        } else {
-            $files[$name] = $stored;
-        }
-    }
+    // Photo + document fields (stored only when every other field is valid)
+    $files = ttt_handle_uploads($form, $errors);
 
     if ($errors) {
-        // remove any photo already stored for this rejected submission
-        foreach ($files as $stored) {
-            ttt_delete_stored_image($form, $stored);
-        }
         ttt_json(['ok' => false, 'message' => 'Please correct the highlighted fields.', 'errors' => $errors], 422);
     }
 
