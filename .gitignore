@@ -18,3 +18,8 @@ Thumbs.db
 .DS_Store
 .env*
 *.zip
+
+# Form submissions + uploaded photos live only on the server (never in git).
+# storage/.htaccess IS committed: it blocks all web access to this folder.
+/storage/*
+!/storage/.htaccess

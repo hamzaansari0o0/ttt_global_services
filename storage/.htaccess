@@ -1,0 +1,9 @@
+# Deny ALL direct web access to this folder (PHP includes it internally)
+Options -Indexes
+<IfModule mod_authz_core.c>
+  Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+  Order allow,deny
+  Deny from all
+</IfModule>
