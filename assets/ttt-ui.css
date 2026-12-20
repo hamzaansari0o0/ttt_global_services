@@ -1,0 +1,120 @@
+/*!
+ * TTT Global Services - shared UI polish
+ *  1. .tcv  : illustrated full-width banner on top of the home page service / feature cards
+ *  2. .thi  : home page hero illustration
+ * Loaded from the <head> of every page.
+ */
+
+/* ---------- 1. card top banner (illustrated, full card width) ---------- */
+.tcv {
+  --tcp: 1.75rem;           /* padding of the card it sits in (negative margins pull the banner to the card edges) */
+  --tcr: 11px;              /* top corner radius = card radius - 1px border */
+  position: relative;
+  display: block;
+  height: 128px;
+  max-width: none;          /* the site's mobile stylesheet caps every box at 100% of its parent */
+  margin: calc(var(--tcp) * -1) calc(var(--tcp) * -1) 18px;
+  overflow: hidden;
+  border-radius: var(--tcr) var(--tcr) 0 0;
+  background: linear-gradient(135deg, #ee1c25 0%, #e1000a 42%, #a80008 100%);
+}
+.tcv-6 { --tcp: 1.5rem; }
+.tcv-7 { --tcp: 1.75rem; }
+.tcv-8 { --tcp: 2rem; }
+.tcv-68 { --tcp: .75rem; }
+@media (min-width: 640px) { .tcv-68 { --tcp: 2rem; } }
+@media (max-width: 639px) { .tcv-8 { --tcp: 1rem; } }
+.tcv-r16 { --tcr: 15px; }
+/* wide cards (about mission/vision, teaching/training): taller banner so the illustration is not cropped */
+.tcv-68, .tcv-r16 { height: auto; aspect-ratio: 10 / 3; min-height: 128px; max-height: 176px; }
+
+/* inner pages: the banner is an SVG illustration picked by the lucide icon the card already carries */
+.tcv > svg[class*="lucide"] {
+  position: absolute; top: 0; left: 0;
+  width: 100%; height: 100%; max-width: none;
+  display: block; stroke: none; fill: none;
+  background-repeat: no-repeat; background-position: center; background-size: cover;
+}
+.tcv > svg[class*="lucide"] > * { display: none; }
+/* about: mission / vision */
+.tcv-68 > .lucide-target { background-image: url(/assets/cards/mission.svg?v=2); }
+.tcv-68 > .lucide-eye { background-image: url(/assets/cards/vision.svg?v=1); }
+/* about: core values */
+.tcv-6 > .lucide-heart { background-image: url(/assets/cards/integrity.svg?v=1); }
+.tcv-6 > .lucide-award { background-image: url(/assets/cards/guidance.svg?v=1); }
+.tcv-6 > .lucide-globe { background-image: url(/assets/cards/expertise.svg?v=1); }
+.tcv-6 > .lucide-handshake { background-image: url(/assets/cards/partnership.svg?v=1); }
+/* teaching / training */
+.tcv-r16 > .lucide-book-marked { background-image: url(/assets/cards/curriculum.svg?v=1); }
+.tcv-r16 > .lucide-message-circle { background-image: url(/assets/cards/interactive.svg?v=1); }
+.tcv-r16 > .lucide-globe { background-image: url(/assets/cards/culture.svg?v=1); }
+.tcv-r16 > .lucide-users { background-image: url(/assets/cards/instructors.svg?v=2); }
+/* trading */
+.tcv-7 > .lucide-search { background-image: url(/assets/cards/sourcing.svg?v=1); }
+.tcv-7 > .lucide-file-text { background-image: url(/assets/cards/consulting.svg?v=1); }
+.tcv-7 > .lucide-ship { background-image: url(/assets/cards/export.svg?v=1); }
+.tcv-7 > .lucide-handshake { background-image: url(/assets/cards/negotiation.svg?v=1); }
+.tcv-7 > .lucide-truck { background-image: url(/assets/cards/logistics.svg?v=1); }
+.tcv-7 > .lucide-shield-check { background-image: url(/assets/cards/quality.svg?v=1); }
+/* traveling */
+.tcv-7 > .lucide-stamp { background-image: url(/assets/cards/visa.svg?v=1); }
+.tcv-7 > .lucide-graduation-cap { background-image: url(/assets/cards/study.svg?v=1); }
+.tcv-7 > .lucide-briefcase { background-image: url(/assets/cards/business.svg?v=1); }
+.tcv-7 > .lucide-map { background-image: url(/assets/cards/tourism.svg?v=1); }
+.tcv-7 > .lucide-car { background-image: url(/assets/cards/transfer.svg?v=1); }
+.tcv-7 > .lucide-house { background-image: url(/assets/cards/accommodation.svg?v=1); }
+.tcv svg { display: block; width: 100%; height: 100%; }
+/* gentle lift of the highlighted pieces when the card is hovered */
+.tcv .tcv-pop, .tcv .tcv-pop2 { transition: transform .45s ease; }
+.group:hover .tcv .tcv-pop, .tcv:hover .tcv-pop { transform: translateY(-3px); }
+.group:hover .tcv .tcv-pop2, .tcv:hover .tcv-pop2 { transform: translateY(3px); }
+/* compact cards on phones */
+@media (max-width: 639px) {
+  .tcv { height: 104px; min-height: 0; max-height: none; aspect-ratio: auto; margin: -14px -16px 14px; }
+  div:has(> .tcv) { padding: 14px 16px 16px !important; }
+  .tcv ~ h3 { font-size: 1rem !important; line-height: 1.35 !important; margin-bottom: 6px !important; }
+  .tcv ~ p { font-size: 13px !important; line-height: 1.55 !important; margin-bottom: 10px !important; }
+  .grid:has(.tcv) { gap: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .tcv .tcv-pop, .tcv .tcv-pop2 { transition: none; } }
+
+/* ---------- 2. hero illustration ---------- */
+.thi {
+  position: relative;
+  width: min(100%, 520px);
+  margin: 36px auto 0;
+  animation: thi-in .9s ease-out both;
+}
+.thi svg { display: block; width: 100%; height: auto; overflow: visible; }
+@media (min-width: 1024px) {
+  .thi-wrap > div:first-child { max-width: calc(100% - clamp(340px, 40vw, 600px) - 24px); }
+  .thi {
+    position: absolute;
+    top: 50%;
+    right: 3rem;
+    width: clamp(340px, 40vw, 600px);
+    margin: 0;
+    transform: translateY(-50%);
+    animation-name: thi-in-lg;
+  }
+}
+@media (min-width: 1536px) { .thi { right: 6rem; } }
+@keyframes thi-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes thi-in-lg { from { opacity: 0; transform: translateY(calc(-50% + 18px)); } to { opacity: 1; transform: translateY(-50%); } }
+
+.thi .thi-float { animation: thi-float 6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.thi .thi-float-b { animation-delay: -2s; animation-duration: 7s; }
+.thi .thi-float-c { animation-delay: -4s; animation-duration: 6.5s; }
+.thi .thi-route { stroke-dasharray: 2 9; animation: thi-dash 2.4s linear infinite; }
+.thi .thi-pulse { transform-box: fill-box; transform-origin: center; animation: thi-pulse 2.8s ease-out infinite; }
+@keyframes thi-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+@keyframes thi-dash { to { stroke-dashoffset: -22; } }
+@keyframes thi-pulse { 0% { transform: scale(.6); opacity: .8; } 100% { transform: scale(1.7); opacity: 0; } }
+
+@media (max-width: 639px) {
+  .thi { width: min(100%, 400px); margin-top: 28px; }
+  .thi .thi-sub { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thi, .thi .thi-float, .thi .thi-route, .thi .thi-pulse { animation: none; }
+}
