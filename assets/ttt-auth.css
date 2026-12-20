@@ -1,0 +1,208 @@
+/*! TTT Global Services - sign up / sign in / account pages. Everything is scoped to .tau so it can not leak into the rest of the site. */
+.tau, .tau *, .tau *::before, .tau *::after { box-sizing: border-box; }
+.tau { color: #151d2d; font-family: inherit; }
+.tau [hidden] { display: none !important; }
+
+/* ---------- card shell ---------- */
+.tau-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  max-width: 1080px;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: 0 30px 70px -28px rgba(21, 29, 45, .35), 0 2px 6px rgba(21, 29, 45, .06);
+}
+@media (min-width: 880px) { .tau-card { grid-template-columns: 1.02fr 1fr; min-height: 640px; } }
+.tau-card.tau-narrow { max-width: 520px; }
+@media (min-width: 880px) { .tau-card.tau-narrow { grid-template-columns: 1fr; min-height: 0; } }
+
+/* ---------- left art panel ---------- */
+.tau .tau-art {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 28px 34px 34px;
+  color: #fff;
+  background:
+    radial-gradient(420px 300px at 0% 0%, rgba(255, 223, 32, .28), rgba(255, 223, 32, 0) 70%),
+    radial-gradient(380px 300px at 100% 100%, rgba(255, 255, 255, .14), rgba(255, 255, 255, 0) 70%),
+    linear-gradient(150deg, #f01a24 0%, #e1000a 46%, #9a0007 100%);
+  overflow: hidden;
+}
+@media (min-width: 880px) { .tau .tau-art { display: flex; } }
+.tau .tau-art::after {
+  content: ""; position: absolute; right: -90px; top: -90px; width: 300px; height: 300px; border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, .16); box-shadow: 0 0 0 38px rgba(255, 255, 255, .05);
+  pointer-events: none;
+}
+.tau .tau-back {
+  position: relative; z-index: 2; display: inline-flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px; padding: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .35);
+  color: #fff; text-decoration: none; transition: background .2s, transform .2s;
+}
+.tau .tau-back:hover { background: rgba(255, 255, 255, .3); transform: translateX(-2px); }
+.tau .tau-back:focus-visible { outline: 3px solid #ffdf20; outline-offset: 3px; }
+.tau .tau-back svg { width: 20px; height: 20px; }
+.tau .tau-art-img { position: relative; z-index: 1; display: block; width: 100%; max-width: 440px; height: auto; margin: 0 auto; filter: drop-shadow(0 18px 30px rgba(70, 0, 4, .35)); }
+.tau .tau-art-copy { position: relative; z-index: 1; }
+.tau .tau-art-copy h2 { margin: 0 0 12px; font-size: 26px; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; color: #fff; }
+.tau .tau-art-copy ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.tau .tau-art-copy li { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14.5px; line-height: 1.4; color: rgba(255, 255, 255, .92); }
+.tau .tau-art-copy li svg { flex: none; width: 20px; height: 20px; padding: 3px; border-radius: 50%; background: rgba(255, 255, 255, .2); color: #ffdf20; }
+
+/* ---------- right form panel ---------- */
+.tau .tau-panel { padding: 30px 22px 34px; display: flex; flex-direction: column; justify-content: center; }
+@media (min-width: 640px) { .tau .tau-panel { padding: 44px 48px; } }
+.tau .tau-head { margin-bottom: 26px; }
+.tau .tau-title { margin: 0 0 8px; font-size: 30px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; color: #151d2d; }
+@media (max-width: 639px) { .tau .tau-title { font-size: 26px; } }
+.tau .tau-sub { margin: 0; font-size: 15px; line-height: 1.6; color: #4b5563; }
+.tau a.tau-link, .tau button.tau-link { color: #e1000a; font-weight: 600; text-decoration: none; background: none; border: 0; padding: 0; cursor: pointer; font-size: inherit; }
+.tau a.tau-link:hover, .tau button.tau-link:hover { text-decoration: underline; }
+.tau a.tau-link:focus-visible, .tau button.tau-link:focus-visible { outline: 3px solid rgba(225, 0, 10, .35); outline-offset: 2px; border-radius: 4px; }
+
+.tau form { display: grid; gap: 18px; margin: 0; }
+.tau .tau-row { display: grid; grid-template-columns: 1fr; gap: 18px; }
+@media (min-width: 520px) { .tau .tau-row { grid-template-columns: 1fr 1fr; } }
+.tau .tau-f { position: relative; min-width: 0; }
+.tau .tau-f label, .tau .tau-lbl { display: block; margin: 0 0 7px; font-size: 14px; font-weight: 600; color: #374151; }
+.tau .tau-input {
+  display: block; width: 100%; height: 50px; padding: 0 16px; margin: 0;
+  font: inherit; font-size: 16px; color: #151d2d; background: #fff;
+  border: 1.5px solid #d1d5db; border-radius: 12px; outline: none; transition: border-color .15s, box-shadow .15s, background .15s;
+  -webkit-appearance: none; appearance: none;
+}
+.tau .tau-input::placeholder { color: #9ca3af; }
+.tau .tau-input:hover { border-color: #9ca3af; }
+.tau .tau-input:focus { border-color: #e1000a; box-shadow: 0 0 0 4px rgba(225, 0, 10, .12); }
+.tau .tau-f.has-err .tau-input { border-color: #dc2626; background: #fff8f8; }
+.tau .tau-f.has-err .tau-input:focus { box-shadow: 0 0 0 4px rgba(220, 38, 38, .14); }
+.tau .tau-pw { position: relative; }
+.tau .tau-pw .tau-input { padding-right: 52px; }
+.tau .tau-eye {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; padding: 0; margin: 0;
+  display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: transparent; color: #6b7280; cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.tau .tau-eye:hover { background: #f3f4f6; color: #151d2d; }
+.tau .tau-eye:focus-visible { outline: 3px solid rgba(225, 0, 10, .35); }
+.tau .tau-eye svg { width: 20px; height: 20px; }
+.tau .tau-err { display: none; margin: 7px 0 0; font-size: 13px; line-height: 1.4; color: #dc2626; }
+.tau .tau-f.has-err .tau-err { display: block; }
+
+/* password strength + rules */
+.tau .tau-meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 10px 0 0; }
+.tau .tau-meter i { display: block; height: 5px; border-radius: 3px; background: #e5e7eb; transition: background .2s; }
+.tau .tau-meter[data-s="1"] i:nth-child(1) { background: #ef4444; }
+.tau .tau-meter[data-s="2"] i:nth-child(-n+2) { background: #f59e0b; }
+.tau .tau-meter[data-s="3"] i:nth-child(-n+3) { background: #84cc16; }
+.tau .tau-meter[data-s="4"] i { background: #16a34a; }
+.tau .tau-mtxt { margin: 6px 0 0; font-size: 12.5px; color: #6b7280; display: flex; justify-content: space-between; gap: 8px; }
+.tau .tau-rules { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.tau .tau-rules li { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: #6b7280; transition: color .15s; }
+.tau .tau-rules li::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #d1d5db; flex: none; transition: all .15s; }
+.tau .tau-rules li.ok { color: #15803d; }
+.tau .tau-rules li.ok::before { border-color: #16a34a; background: #16a34a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px no-repeat; }
+
+/* checkbox */
+.tau .tau-check { display: flex; align-items: flex-start; gap: 11px; }
+.tau .tau-check input[type="checkbox"] {
+  flex: none; width: 20px; height: 20px; min-width: 20px; margin: 1px 0 0; padding: 0; border: 1.5px solid #9ca3af; border-radius: 6px; background: #fff;
+  -webkit-appearance: none; appearance: none; cursor: pointer; transition: all .15s; display: inline-block; position: relative;
+}
+.tau .tau-check input[type="checkbox"]:hover { border-color: #e1000a; }
+.tau .tau-check input[type="checkbox"]:checked { background: #e1000a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 14px no-repeat; border-color: #e1000a; }
+.tau .tau-check input[type="checkbox"]:focus-visible { outline: 3px solid rgba(225, 0, 10, .35); outline-offset: 2px; }
+.tau .tau-check label { margin: 0; font-size: 14px; font-weight: 400; line-height: 1.5; color: #4b5563; cursor: pointer; }
+.tau .tau-f.has-err .tau-check input[type="checkbox"] { border-color: #dc2626; }
+.tau .tau-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 14px; }
+
+/* buttons */
+.tau .tau-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; margin: 0; padding: 0 22px;
+  border: 0; border-radius: 12px; background: #e1000a; color: #fff; font: inherit; font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer;
+  box-shadow: 0 14px 28px -14px rgba(225, 0, 10, .75); transition: background .2s, transform .15s, box-shadow .2s;
+}
+/* the site-wide mobile rule "*{overflow-x:hidden;max-width:100%}" clips glyphs of shrink-wrapped labels */
+.tau .tau-btn, .tau .tau-btn span { overflow: visible; max-width: none; white-space: nowrap; }
+.tau .tau-btn:hover { background: #b80008; transform: translateY(-1px); }
+.tau .tau-btn:active { transform: none; }
+.tau .tau-btn:focus-visible { outline: 3px solid #ffdf20; outline-offset: 3px; }
+.tau .tau-btn[disabled] { opacity: .75; cursor: progress; transform: none; }
+.tau .tau-btn.tau-ghost { background: #fff; color: #151d2d; border: 1.5px solid #d1d5db; box-shadow: none; }
+.tau .tau-btn.tau-ghost:hover { border-color: #e1000a; color: #e1000a; background: #fff; }
+.tau .tau-btn.tau-danger { background: #dc2626; box-shadow: 0 14px 28px -16px rgba(220, 38, 38, .7); }
+.tau .tau-btn.tau-danger:hover { background: #b91c1c; }
+.tau .tau-btn.tau-sm { width: auto; min-height: 42px; padding: 0 18px; font-size: 14px; border-radius: 10px; }
+.tau .tau-spin { display: none; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, .45); border-top-color: #fff; animation: tau-spin .7s linear infinite; }
+.tau .tau-ghost .tau-spin { border-color: rgba(21, 29, 45, .25); border-top-color: #151d2d; }
+.tau .tau-btn.is-busy .tau-spin { display: inline-block; }
+@keyframes tau-spin { to { transform: rotate(360deg); } }
+
+/* alerts */
+.tau .tau-alert { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 18px; padding: 12px 14px; border-radius: 12px; font-size: 14px; line-height: 1.5; border: 1px solid transparent; }
+.tau .tau-alert svg { flex: none; width: 20px; height: 20px; margin-top: 1px; }
+.tau .tau-alert.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.tau .tau-alert.ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+.tau .tau-alert.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.tau .tau-alert.info { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+.tau .tau-alert > div { min-width: 0; }
+.tau .tau-foot { margin: 22px 0 0; font-size: 14.5px; color: #4b5563; text-align: center; }
+.tau .tau-foot a { margin-left: 4px; }
+
+/* success / info state */
+.tau .tau-state { text-align: center; padding: 6px 0; }
+.tau .tau-state .tau-ico { width: 72px; height: 72px; margin: 0 auto 18px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #dcfce7; color: #16a34a; }
+.tau .tau-state .tau-ico.mail { background: #fde8e9; color: #e1000a; }
+.tau .tau-state .tau-ico svg { width: 34px; height: 34px; }
+.tau .tau-state h1 { margin: 0 0 10px; font-size: 26px; line-height: 1.2; font-weight: 800; color: #151d2d; }
+.tau .tau-state p { margin: 0 0 22px; font-size: 15px; line-height: 1.65; color: #4b5563; }
+.tau .tau-state .tau-actions { display: grid; gap: 10px; justify-items: stretch; max-width: 320px; margin: 0 auto; }
+.tau .tau-state .tau-actions a.tau-btn { text-decoration: none; }
+
+/* loading placeholder */
+.tau-ph { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 320px; color: #6b7280; font-size: 15px; }
+.tau-ph::before { content: ""; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fde8e9; border-top-color: #e1000a; animation: tau-spin .9s linear infinite; }
+
+/* ---------- account dashboard ---------- */
+.tau-dash { max-width: 980px; margin: 0 auto; display: grid; gap: 22px; }
+.tau .tau-box { background: #fff; border-radius: 20px; padding: 26px 24px; box-shadow: 0 18px 44px -26px rgba(21, 29, 45, .35), 0 1px 3px rgba(21, 29, 45, .06); }
+@media (min-width: 640px) { .tau .tau-box { padding: 30px 32px; } }
+.tau .tau-me { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.tau .tau-avatar { flex: none; width: 68px; height: 68px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800; color: #fff; letter-spacing: .02em;
+  background: linear-gradient(135deg, #f01a24, #a80008); box-shadow: 0 10px 22px -10px rgba(225, 0, 10, .7); }
+.tau .tau-me-info { flex: 1 1 220px; min-width: 0; }
+.tau .tau-me-info h1 { margin: 0 0 4px; font-size: 24px; line-height: 1.2; font-weight: 800; color: #151d2d; overflow-wrap: anywhere; }
+.tau .tau-me-info .em { margin: 0; font-size: 15px; color: #4b5563; overflow-wrap: anywhere; }
+.tau .tau-badge { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
+.tau .tau-badge svg { width: 14px; height: 14px; }
+.tau .tau-badge.ok { background: #dcfce7; color: #166534; }
+.tau .tau-badge.warn { background: #fef3c7; color: #92400e; }
+.tau .tau-meta { display: grid; grid-template-columns: 1fr; gap: 14px; margin: 22px 0 0; padding-top: 20px; border-top: 1px solid #eef0f3; }
+@media (min-width: 560px) { .tau .tau-meta { grid-template-columns: 1fr 1fr; } }
+.tau .tau-meta dt { margin: 0 0 3px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #9ca3af; }
+.tau .tau-meta dd { margin: 0; font-size: 15px; color: #151d2d; }
+.tau .tau-grid2 { display: grid; grid-template-columns: 1fr; gap: 22px; }
+@media (min-width: 820px) { .tau .tau-grid2 { grid-template-columns: 1fr 1fr; align-items: start; } }
+.tau .tau-box h2 { margin: 0 0 4px; font-size: 19px; line-height: 1.3; font-weight: 800; color: #151d2d; }
+.tau .tau-box .tau-hint { margin: 0 0 20px; font-size: 14px; color: #6b7280; line-height: 1.55; }
+.tau .tau-links { display: grid; gap: 10px; }
+.tau .tau-links a { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border: 1.5px solid #e5e7eb; border-radius: 12px; color: #151d2d; font-size: 15px; font-weight: 600; text-decoration: none; transition: border-color .15s, background .15s, color .15s; }
+.tau .tau-links a:hover { border-color: #e1000a; background: #fff5f5; color: #e1000a; }
+.tau .tau-links a svg { width: 18px; height: 18px; flex: none; }
+.tau .tau-danger-zone { border: 1.5px solid #fecaca; background: #fffafa; }
+.tau .tau-top-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+.tau .tau-modal { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .6); }
+.tau .tau-modal-box { width: 100%; max-width: 420px; background: #fff; border-radius: 18px; padding: 26px 24px; box-shadow: 0 30px 70px -20px rgba(0, 0, 0, .5); }
+.tau .tau-modal-box h2 { margin: 0 0 8px; font-size: 20px; }
+.tau .tau-modal-box p { margin: 0 0 18px; font-size: 14.5px; color: #4b5563; line-height: 1.6; }
+.tau .tau-modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tau *, .tau-ph::before { animation-duration: .001s !important; transition: none !important; }
+}

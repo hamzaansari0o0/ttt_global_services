@@ -1,0 +1,6 @@
+# account pages: never indexed, never cached
+<IfModule mod_headers.c>
+  Header set X-Robots-Tag "noindex, nofollow"
+  Header set Cache-Control "no-store, max-age=0"
+  Header set Referrer-Policy "same-origin"
+</IfModule>
