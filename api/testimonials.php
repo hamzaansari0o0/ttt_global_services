@@ -16,6 +16,9 @@ const TTT_YT_PLAYLIST  = 'PLZPYfGkdoEEk';
 const TTT_YT_CHANNEL   = 'https://www.youtube.com/@waheedchinawala';
 const TTT_YT_CACHE_TTL = 1800; // 30 minutes
 
+/** Playlist videos that must NOT be shown on the website. */
+const TTT_YT_EXCLUDE = ['NFBsyJtBbe4'];
+
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     ttt_json(['ok' => false, 'error' => 'Method not allowed'], 405);
@@ -24,6 +27,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
 $cacheDir  = TTT_STORAGE . '/cache';
 $cacheFile = $cacheDir . '/testimonials.json';
 $snapshot  = TTT_ROOT . '/data/testimonials-snapshot.json';
+$extraFile = TTT_ROOT . '/data/testimonials-extra.json'; // hand-picked videos that are not in the playlist
 
 function tm_read_json(string $file): ?array
 {
@@ -32,6 +36,26 @@ function tm_read_json(string $file): ?array
     }
     $d = json_decode((string) @file_get_contents($file), true);
     return is_array($d) && !empty($d['videos']) ? $d : null;
+}
+
+/** Apply the exclude list, add the hand-picked extra videos and sort newest first. */
+function tm_finalize(array $data, string $extraFile): array
+{
+    $videos = array_values(array_filter($data['videos'] ?? [], function ($v) {
+        return !in_array($v['id'] ?? '', TTT_YT_EXCLUDE, true);
+    }));
+    $have  = array_column($videos, 'id');
+    $extra = json_decode((string) @file_get_contents($extraFile), true);
+    foreach ((is_array($extra) ? ($extra['videos'] ?? []) : []) as $v) {
+        if (isset($v['id']) && !in_array($v['id'], $have, true) && !in_array($v['id'], TTT_YT_EXCLUDE, true)) {
+            $videos[] = $v;
+        }
+    }
+    usort($videos, function ($a, $b) {
+        return strcmp((string) ($b['published'] ?? ''), (string) ($a['published'] ?? ''));
+    });
+    $data['videos'] = $videos;
+    return $data;
 }
 
 function tm_http_get(string $url): ?string
@@ -143,7 +167,7 @@ function tm_parse_feed(string $xml): array
 $cached = tm_read_json($cacheFile);
 if ($cached && (time() - (int) ($cached['fetched'] ?? 0)) < TTT_YT_CACHE_TTL) {
     $cached['source'] = 'cache';
-    ttt_json(['ok' => true] + $cached);
+    ttt_json(['ok' => true] + tm_finalize($cached, $extraFile));
 }
 
 /* ---- 2. live fetch ---- */
@@ -164,19 +188,19 @@ if ($xml !== null) {
             // cache is optional - ignore
         }
         $data['source'] = 'live';
-        ttt_json(['ok' => true] + $data);
+        ttt_json(['ok' => true] + tm_finalize($data, $extraFile));
     }
 }
 
 /* ---- 3. stale cache, then committed snapshot ---- */
 if ($cached) {
     $cached['source'] = 'stale-cache';
-    ttt_json(['ok' => true] + $cached);
+    ttt_json(['ok' => true] + tm_finalize($cached, $extraFile));
 }
 $snap = tm_read_json($snapshot);
 if ($snap) {
     $snap['source'] = 'snapshot';
-    ttt_json(['ok' => true] + $snap);
+    ttt_json(['ok' => true] + tm_finalize($snap, $extraFile));
 }
 
 ttt_json(['ok' => false, 'error' => 'Testimonials are temporarily unavailable.'], 503);
