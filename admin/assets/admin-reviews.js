@@ -130,7 +130,7 @@
       if (state.service && r.service !== state.service) return false;
       if (state.rating && String(r.rating) !== state.rating) return false;
       if (!q) return true;
-      return [r.name, r.email, r.title, r.body, r.serviceLabel, r.id].join(' ').toLowerCase().indexOf(q) !== -1;
+      return [r.name, r.email, r.phone, r.location, r.title, r.body, r.serviceLabel, r.id].join(' ').toLowerCase().indexOf(q) !== -1;
     });
   }
 
@@ -139,12 +139,13 @@
     var rows = visible();
     if (!rows.length) {
       tb.appendChild(el('tr', null, [el('td', { class: 'empty', colspan: '6',
-        text: state.reviews.length ? 'No reviews match your filters.' : 'No reviews yet. Reviews posted by signed-in visitors on the home page will appear here.' })]));
+        text: state.reviews.length ? 'No reviews match your filters.' : 'No reviews yet. Reviews posted by visitors on the home page will appear here.' })]));
     }
     rows.forEach(function (r) {
       var tr = el('tr', { class: 'row' + (r.status === 'hidden' ? ' row-hidden' : ''), tabindex: '0', 'aria-label': 'Open review by ' + r.name });
       var who = el('div', { class: 'rv-who' }, [avatar(r, false), el('div', { class: 'rv-who-txt' }, [
-        el('span', { class: 'name' }, [r.name, r.verified ? verifiedIcon() : null]), el('small', { text: r.email })])]);
+        el('span', { class: 'name' }, [r.name, r.verified ? verifiedIcon() : null]), el('small', { text: r.phone || r.email || '—' }),
+        el('small', { text: [r.location, r.guest ? 'Guest (no account)' : 'Account'].filter(Boolean).join(' · ') })])]);
       var d = fmtDate(r.createdAt);
       var text = el('div', { class: 'rv-text' }, [r.title ? el('strong', { text: r.title }) : null, el('p', { text: r.body }),
         el('span', { class: 'rv-svc', text: r.serviceLabel }), r.editedByAdmin ? el('span', { class: 'rv-edited', text: 'Edited by admin' }) : null]);
@@ -236,10 +237,21 @@
     var b = $('rvDrawerBody'); b.innerHTML = '';
 
     var created = fmtDate(r.createdAt), since = fmtDate(r.reviewerSince);
+    var n = r.reviewerReviews || 1;
     b.appendChild(el('div', { class: 'rv-person' }, [avatar(r, true), el('div', null, [
       el('h3', null, [r.name, r.verified ? verifiedIcon() : null]),
-      el('p', null, [el('a', { href: 'mailto:' + r.email, text: r.email })]),
-      el('p', { text: 'Reviewing since ' + since.date + ' · ' + (r.reviewerReviews || 1) + ' review' + ((r.reviewerReviews || 1) === 1 ? '' : 's') + (r.verified ? ' · verified e-mail' : ' · e-mail not verified') })])]));
+      el('p', { text: (r.guest ? 'Guest reviewer (no account)' : 'Signed-in account holder') + ' · reviewing since ' + since.date + ' · ' + n + ' review' + (n === 1 ? '' : 's') })])]));
+    /* contact details: visible to the admin only - the phone number and e-mail are never shown on the website */
+    var digits = (r.phone || '').replace(/\D/g, '');
+    if (/^0[^0]/.test(r.phone || '') && digits.length >= 10) digits = '92' + digits.slice(1);      // 0300... -> Pakistan country code, for the WhatsApp link only
+    var phoneKids = [];
+    if (r.phone) { phoneKids.push(el('a', { href: 'tel:' + r.phone, text: r.phone })); if (digits) phoneKids.push(' · ', el('a', { href: 'https://wa.me/' + digits, target: '_blank', rel: 'noopener noreferrer', text: 'WhatsApp' })); }
+    var phoneNode = r.phone ? el('span', null, phoneKids) : el('span', { class: 'muted-note', text: 'Not provided' });
+    var emailNode = r.email ? el('span', null, [el('a', { href: 'mailto:' + r.email, text: r.email }), r.verified ? ' · verified' : ' · not verified']) : el('span', { class: 'muted-note', text: 'No e-mail (guest review)' });
+    function crow(k, node) { return el('div', { class: 'rv-crow' }, [el('dt', { text: k }), el('dd', null, [node])]); }
+    b.appendChild(el('dl', { class: 'rv-contact' }, [crow('Phone', phoneNode), crow('E-mail', emailNode),
+      crow('Location', r.location ? document.createTextNode(r.location) : el('span', { class: 'muted-note', text: 'Not provided' }))]));
+    b.appendChild(el('p', { class: 'rv-private', text: 'Private: phone number and e-mail are visible here only. The website shows the name, photo and location.' }));
 
     var quick = el('div', { class: 'rv-quick' });
     function qbtn(label, ico, cls, fn) { var x = el('button', { type: 'button', class: 'btn btn-sm ' + cls }, [icon(ico), label]); x.addEventListener('click', fn); quick.appendChild(x); }
@@ -279,6 +291,7 @@
         input, hint || null, el('p', { class: 'field-err', 'data-err': name })]);
     }
     var name = el('input', { id: 'rvf-name', name: 'name', type: 'text', value: r.name, maxlength: '60', autocomplete: 'off' });
+    var loc = el('input', { id: 'rvf-location', name: 'location', type: 'text', value: r.location || '', maxlength: '60', placeholder: 'e.g. Lahore, Pakistan', autocomplete: 'off' });
     var service = el('select', { id: 'rvf-service', name: 'service' }, Object.keys(state.services).map(function (k) { return el('option', { value: k, text: state.services[k], selected: k === r.service ? 'selected' : null }); }));
     var pick = el('div', { class: 'rv-star-pick', role: 'radiogroup', 'aria-label': 'Rating' });
     function paint() { Array.prototype.forEach.call(pick.children, function (c, i) { c.className = i < rating ? 'on' : ''; c.setAttribute('aria-checked', i + 1 === rating ? 'true' : 'false'); }); }
@@ -299,6 +312,7 @@
 
     form.appendChild(el('div', { class: 'edit-sec', text: 'Reviewer' }));
     form.appendChild(field('Name shown on the website', 'name', name, false));
+    form.appendChild(field('Location shown on the website', 'location', loc, false));
     form.appendChild(field('Service', 'service', service, true));
     if (r.photo) form.appendChild(el('div', { class: 'field' }, [el('label', { class: 'chk' }, [rm, 'Remove profile photo (the initials avatar will be shown instead)'])]));
     form.appendChild(el('div', { class: 'edit-sec', text: 'Review' }));
@@ -319,7 +333,7 @@
       Array.prototype.forEach.call(form.querySelectorAll('[data-err]'), function (p) { p.textContent = ''; });
       Array.prototype.forEach.call(form.querySelectorAll('[aria-invalid]'), function (x) { x.removeAttribute('aria-invalid'); });
       msg.textContent = ''; msg.className = 'save-note'; save.disabled = true; save.textContent = 'Saving…';
-      var data = { id: r.id, name: name.value, service: service.value, rating: String(rating), title: title.value, body: text.value, status: status.value, adminNote: note.value, removePhoto: rm.checked ? '1' : '0' };
+      var data = { id: r.id, name: name.value, location: loc.value, service: service.value, rating: String(rating), title: title.value, body: text.value, status: status.value, adminNote: note.value, removePhoto: rm.checked ? '1' : '0' };
       post('update', data).then(function (j) {
         var i = state.reviews.indexOf(r); if (i !== -1) state.reviews[i] = j.review;
         recount(); render(); stats(); toast('Changes saved.', 'ok'); openDrawer(j.review.id, true);

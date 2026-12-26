@@ -4,12 +4,14 @@
  *
  *   GET  list    [limit=6 offset=0 service= rating=]  -> {summary, reviews[], hasMore}     (published reviews only)
  *   GET  person  id=<review id>                       -> {person{name, photo, since, count, average, reviews[]}}
- *   GET  mine                                         -> {authenticated, csrf, profile, reviews[], services}   (signed-in user)
- *   POST save    service rating title body displayName [photo file] [removePhoto=1]       (signed-in, CSRF)
- *   POST delete  id=<review id>                                                           (signed-in, CSRF; own reviews only)
+ *   GET  mine                                         -> {authenticated, csrf, profile, reviews[], services}   (own reviews + saved profile)
+ *   POST save    service rating title body displayName location phone [photo file] [removePhoto=1]   (CSRF)
+ *   POST delete  id=<review id>                                                           (CSRF; own reviews only)
  *
- * Reviews are written by signed-in account holders only. Every POST needs the same-origin check + CSRF token
- * (shared with api/auth.php), a honeypot field and per-IP / per-user rate limits.
+ * Anyone can write a review - with or without an account. Account holders are recognised by their session, guests by a private
+ * cookie (so the same browser can edit / delete its own reviews later). The phone number is stored for the admin only and is never
+ * returned by any public endpoint. Every POST needs the same-origin check + CSRF token (shared with api/auth.php), a honeypot,
+ * a minimum "time to write" and per-IP / per-owner / per-phone rate limits.
  */
 require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/users.php';
@@ -26,13 +28,36 @@ function rv_post(string $key): string
     return is_string($v) ? $v : '';
 }
 
-function rv_require_user(): array
+/**
+ * The person writing: the signed-in account holder, otherwise a guest recognised by the private cookie.
+ * $create = true issues a new guest token when there is none yet (only when a review is being saved).
+ * Returns null for a guest without cookie when $create is false.
+ */
+function rv_owner(bool $create): ?array
 {
     $u = ttt_user_current();
-    if (!$u) {
-        rv_fail('Please sign in to continue.', 401, ['signedOut' => true]);
+    if ($u) {
+        return ttt_review_owner_user($u);
     }
-    return $u;
+    $token = (string) ($_COOKIE[TTT_REVIEW_GUEST_COOKIE] ?? '');
+    $fresh = false;
+    if (!preg_match('/^[a-f0-9]{48}$/', $token)) {
+        if (!$create) {
+            return null;
+        }
+        $token = bin2hex(random_bytes(24));
+        $fresh = true;
+    }
+    $hash = hash('sha256', $token);
+    $id = $fresh ? null : ttt_review_guest_find(ttt_reviews_db(), $hash);
+    return ['id' => $id ?: 'g_' . bin2hex(random_bytes(8)), 'email' => '', 'verified' => 0, 'guest' => true, 'hash' => $hash, 'token' => $token, 'name' => ''];
+}
+
+function rv_remember_guest(array $owner): void
+{
+    if (!empty($owner['guest']) && !empty($owner['token'])) {
+        setcookie(TTT_REVIEW_GUEST_COOKIE, $owner['token'], ['expires' => time() + 3 * 365 * 86400, 'path' => '/', 'secure' => ttt_is_https(), 'httponly' => true, 'samesite' => 'Lax']);
+    }
 }
 
 function rv_valid_id(string $id): bool
@@ -68,12 +93,13 @@ try {
         }
 
         case 'mine': {
-            $user = ttt_user_current();
-            if (!$user) {
-                ttt_json(['ok' => true, 'authenticated' => false]);
-            }
-            ttt_json(['ok' => true, 'authenticated' => true, 'csrf' => ttt_csrf_token(),
-                      'services' => TTT_REVIEW_SERVICES, 'autoPublish' => TTT_REVIEWS_AUTO_PUBLISH] + ttt_reviews_mine($user));
+            $owner = rv_owner(false);
+            $signedIn = (bool) ttt_user_current();
+            ttt_csrf_token();                                                         // starts the session used for the CSRF token
+            $_SESSION['rv_open'] = time();                                            // "time to write" check in save
+            ttt_json(['ok' => true, 'authenticated' => $signedIn, 'guest' => !$signedIn, 'csrf' => ttt_csrf_token(),
+                      'services' => TTT_REVIEW_SERVICES, 'autoPublish' => $signedIn ? TTT_REVIEWS_AUTO_PUBLISH : TTT_REVIEWS_GUEST_AUTO_PUBLISH]
+                     + ttt_reviews_mine($owner['id'] ?? '', $owner['name'] ?? ''));
         }
 
         case 'save': {
@@ -81,19 +107,39 @@ try {
             if (trim(rv_post('website')) !== '') {                                   // honeypot
                 ttt_json(['ok' => true, 'message' => 'Thank you for your review.']);
             }
-            $user = rv_require_user();
-            if (!ttt_rate_limit('review', 20, 3600, false) || !ttt_rate_key('review|' . $user['id'], 10, 3600, true)) {
+            $opened = (int) ($_SESSION['rv_open'] ?? 0);
+            if (!$opened || time() - $opened < 3 || time() - $opened > 86400) {
+                rv_fail($opened ? 'Please take a moment to write your review, then press Post review again.' : 'Your session has expired. Please refresh the page and try again.', $opened ? 429 : 403, $opened ? [] : ['csrf' => true]);
+            }
+            $owner = rv_owner(true);
+            if (!ttt_rate_limit('review', 20, 3600, false) || !ttt_rate_key('review|' . $owner['id'], 10, 3600, true)
+                || ($owner['guest'] && !ttt_rate_limit('review-guest', 8, 3600, false))) {
                 rv_fail('You are sending reviews too quickly. Please try again in a little while.', 429);
             }
-            ttt_rate_limit('review', 20, 3600, true);
 
             [$clean, $errors] = ttt_review_validate($_POST);
-            $name = '';
+            $name = $location = $phone = '';
             if ($m = ttt_review_clean_name(rv_post('displayName'), $name)) {
                 $errors['displayName'] = $m;
             }
+            if ($m = ttt_review_clean_location(rv_post('location'), $location)) {
+                $errors['location'] = $m;
+            }
+            if ($m = ttt_review_clean_phone(rv_post('phone'), $phone)) {
+                $errors['phone'] = $m;
+            }
+            if (!$errors && !empty($clean['service']) && ttt_review_phone_conflict($phone, $clean['service'], $owner['id'])) {
+                $errors['phone'] = 'A review for this service has already been posted with this phone number.';
+            }
+            if (!$errors && !ttt_rate_key('review-phone|' . ttt_review_phone_key($phone), 6, 86400, true)) {
+                rv_fail('Too many reviews were sent with this phone number today. Please try again tomorrow.', 429);
+            }
             if ($errors) {
                 rv_fail('Please correct the highlighted fields.', 422, ['errors' => $errors]);
+            }
+            ttt_rate_limit('review', 20, 3600, true);
+            if ($owner['guest']) {
+                ttt_rate_limit('review-guest', 8, 3600, true);
             }
 
             $photo = null;                                                            // null = keep the current photo
@@ -110,28 +156,30 @@ try {
                 $photo = '';
             }
             try {
-                [$row, $wasNew] = ttt_review_save($user, $name, $clean, $photo);
+                [$row, $wasNew] = ttt_review_save($owner, $name, ['phone' => $phone, 'location' => $location], $clean, $photo);
             } catch (Throwable $e) {
                 if ($photo) {
                     ttt_review_delete_photo_files($photo);
                 }
                 throw $e;
             }
+            rv_remember_guest($owner);
+            $_SESSION['rv_open'] = time();
             $review = ttt_review_public($row) + ['status' => $row['status']];
             $msg = $row['status'] === 'pending'
                 ? 'Thank you! Your review has been received and will appear once it is approved.'
                 : ($row['status'] === 'hidden' ? 'Your review has been updated.' : ($wasNew ? 'Thank you! Your review is now live.' : 'Your review has been updated.'));
-            ttt_json(['ok' => true, 'message' => $msg, 'review' => $review, 'created' => $wasNew] + ttt_reviews_mine($user));
+            ttt_json(['ok' => true, 'message' => $msg, 'review' => $review, 'created' => $wasNew] + ttt_reviews_mine($owner['id'], $owner['name']));
         }
 
         case 'delete': {
             ttt_auth_guard_post();
-            $user = rv_require_user();
+            $owner = rv_owner(false);
             $id = rv_post('id');
-            if (!rv_valid_id($id) || !ttt_review_delete_own($user['id'], $id)) {
+            if (!$owner || !rv_valid_id($id) || !ttt_review_delete_own($owner['id'], $id)) {
                 rv_fail('Review not found.', 404);
             }
-            ttt_json(['ok' => true, 'message' => 'Your review has been deleted.'] + ttt_reviews_mine($user));
+            ttt_json(['ok' => true, 'message' => 'Your review has been deleted.'] + ttt_reviews_mine($owner['id'], $owner['name']));
         }
 
         default:

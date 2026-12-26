@@ -66,3 +66,12 @@ tr.row-hidden td.col-actions{opacity:1}
 .rv-star-pick button:hover{transform:scale(1.12)}
 .rv-star-pick button:focus-visible{outline:3px solid rgba(212,175,55,.75)}
 .edit-form textarea{resize:vertical;min-height:120px;line-height:1.55}
+
+.rv-contact{margin:12px 0 0;padding:4px 16px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.rv-crow{display:flex;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.rv-crow:last-child{border-bottom:0}
+.rv-crow dt{flex:0 0 74px;margin:0;color:var(--muted);font-weight:600}
+.rv-crow dd{margin:0;min-width:0;word-break:break-word}
+.rv-crow a{color:var(--red);font-weight:600;text-decoration:none}
+.rv-crow a:hover{text-decoration:underline}
+.rv-private{margin:8px 2px 0;font-size:12px;color:var(--muted)}

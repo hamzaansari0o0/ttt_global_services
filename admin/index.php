@@ -6,7 +6,7 @@
 require dirname(__DIR__) . '/api/lib/bootstrap.php';
 require dirname(__DIR__) . '/api/lib/auth.php';
 
-const ADMIN_ASSET_VERSION = '6';
+const ADMIN_ASSET_VERSION = '7';
 
 // A link inside an old page (shown in the dashboard frame) pointed back to /admin/:
 // open the dashboard in the whole window instead of nesting it inside the frame.
@@ -73,7 +73,7 @@ if ($loggedIn) {
         error_log('[ttt-admin] review count failed: ' . $e->getMessage());
     }
     $tabs['reviews'] = ['group' => 'Customer feedback', 'kind' => 'reviews', 'label' => 'Reviews', 'tag' => $pendingReviews ?: '',
-                        'sub' => 'Ratings and comments posted by signed-in visitors · edit, hide or delete'];
+                        'sub' => 'Ratings and comments posted by visitors (with or without an account) · edit, hide or delete'];
     foreach ([
         'courses'        => ['Courses', 'courses/'],
         'tours'          => ['Tours', 'tours/'],
@@ -191,7 +191,7 @@ $v = '?v=' . ADMIN_ASSET_VERSION;
       <div class="rv-tabs" id="rvTabs" role="tablist" aria-label="Filter reviews by status"></div>
       <div class="toolbar">
         <div class="search">
-          <input type="search" id="rvSearch" placeholder="Search by name, e-mail, headline or comment..." aria-label="Search reviews">
+          <input type="search" id="rvSearch" placeholder="Search by name, phone, e-mail, location or comment..." aria-label="Search reviews">
         </div>
         <select id="rvService" aria-label="Filter by service"><option value="">All services</option></select>
         <select id="rvRating" aria-label="Filter by rating">

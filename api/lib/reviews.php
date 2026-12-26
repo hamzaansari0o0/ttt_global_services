@@ -5,7 +5,9 @@
  * Storage: one SQLite database (PDO) at storage/reviews/reviews.sqlite. It is created and migrated automatically on first use,
  * lives outside the web (storage/.htaccess denies all access) and is never committed to git.
  *
- *   reviewers   one row per signed-in user who reviewed: display name, optional profile photo, e-mail snapshot (admin only)
+ *   reviewers   one row per person who reviewed: display name, location (public), phone + e-mail (admin only), optional photo.
+ *               A reviewer is either an account holder (id = user id) or a guest (id = g_...; recognised again by a private cookie,
+ *               so the same browser can edit / delete its own reviews).
  *   reviews     many per reviewer, at most ONE per service (training / trading / traveling / overall) - enforced by UNIQUE
  *   review_log  audit trail of every create / edit / moderation / delete
  *
@@ -19,9 +21,12 @@ defined('TTT_APP') || exit;
 const TTT_REVIEWS_DIR          = TTT_STORAGE . '/reviews';
 const TTT_REVIEWS_DB           = TTT_REVIEWS_DIR . '/reviews.sqlite';
 const TTT_REVIEW_PHOTO_DIR     = TTT_UPLOAD_DIR . '/review-photos';
-const TTT_REVIEW_SCHEMA        = 1;
+const TTT_REVIEW_SCHEMA        = 2;
+const TTT_REVIEW_GUEST_COOKIE  = 'ttt_rvg';
 /** true = a new review is visible immediately (the admin can hide it any time); false = it waits for approval in the admin panel. */
 const TTT_REVIEWS_AUTO_PUBLISH = true;
+/** Same switch for reviews written without an account. Set to false to have every guest review approved in the admin panel first. */
+const TTT_REVIEWS_GUEST_AUTO_PUBLISH = true;
 const TTT_REVIEW_BODY_MIN      = 20;
 const TTT_REVIEW_BODY_MAX      = 1000;
 const TTT_REVIEW_TITLE_MAX     = 80;
@@ -122,6 +127,15 @@ function ttt_reviews_migrate(PDO $pdo): void
                 )");
             $pdo->exec('CREATE INDEX idx_review_log_review ON review_log (review_public_id, id)');
         }
+        if ($v < 2) {
+            // contact + location for every reviewer; guest reviewers are matched by the hash of a private cookie token
+            $pdo->exec("ALTER TABLE reviewers ADD COLUMN phone TEXT NOT NULL DEFAULT ''");              // admin only
+            $pdo->exec("ALTER TABLE reviewers ADD COLUMN phone_key TEXT NOT NULL DEFAULT ''");          // last 10 digits: 0300... and +92 300... match
+            $pdo->exec("ALTER TABLE reviewers ADD COLUMN location TEXT NOT NULL DEFAULT ''");           // shown on the website
+            $pdo->exec('ALTER TABLE reviewers ADD COLUMN guest_hash TEXT');                             // NULL = account holder
+            $pdo->exec('CREATE INDEX idx_reviewers_phone ON reviewers (phone_key)');
+            $pdo->exec('CREATE UNIQUE INDEX idx_reviewers_guest ON reviewers (guest_hash) WHERE guest_hash IS NOT NULL');
+        }
         $pdo->exec('PRAGMA user_version = ' . TTT_REVIEW_SCHEMA);
         $pdo->exec('COMMIT');
     } catch (Throwable $e) {
@@ -214,6 +228,52 @@ function ttt_review_clean_name(string $raw, ?string &$clean = null): ?string
         return 'The name can only contain letters, spaces, dots, apostrophes and hyphens.';
     }
     $clean = $name;
+    return null;
+}
+
+/** Phone number: stored as +digits (or plain digits), 7-15 digits. Only the admin ever sees it. */
+function ttt_review_clean_phone(string $raw, ?string &$clean = null): ?string
+{
+    $s = preg_replace('/[\s().\-]+/u', '', trim(ttt_clean_text($raw)));
+    if ($s === '') {
+        return 'Please enter your phone number. It is never shown on the website.';
+    }
+    if (strpos($s, '00') === 0 && preg_match('/^00\d+$/', $s)) {
+        $s = '+' . substr($s, 2);
+    }
+    $digits = strlen(ltrim($s, '+'));
+    if (!preg_match('/^\+?\d+$/', $s) || $digits < 7 || $digits > 15 || preg_match('/^\+?(\d)\1+$/', $s)) {
+        return 'Please enter a valid phone number, for example +92 300 1234567.';
+    }
+    $clean = $s;
+    return null;
+}
+
+/** Comparable form of a phone number: its last 10 digits, so 0300 1112233, 03001112233 and +92 300 1112233 are the same. */
+function ttt_review_phone_key(string $phone): string
+{
+    $d = preg_replace('/\D/', '', $phone);
+    return strlen($d) > 10 ? substr($d, -10) : $d;
+}
+
+/** Where the reviewer comes from (city / country). Shown on the website. $required = false lets the admin clear it. */
+function ttt_review_clean_location(string $raw, ?string &$clean = null, bool $required = true): ?string
+{
+    $loc = trim(preg_replace('/\s+/u', ' ', ttt_clean_text($raw)));
+    if ($loc === '' && !$required) {
+        $clean = '';
+        return null;
+    }
+    if (ttt_strlen($loc) < 2) {
+        return 'Please tell us where you are from, for example Lahore, Pakistan.';
+    }
+    if (ttt_strlen($loc) > 60) {
+        return 'The location can be at most 60 characters.';
+    }
+    if (preg_match('~https?://|www\.|@~i', $loc) || !preg_match('/^[\p{L}\p{M}][\p{L}\p{M}\p{N} .,\'\-\/()]*$/u', $loc)) {
+        return 'Please enter a city and/or country, for example Lahore, Pakistan.';
+    }
+    $clean = $loc;
     return null;
 }
 
@@ -365,10 +425,37 @@ function ttt_reviewer_find(PDO $pdo, string $userId): ?array
 }
 
 /**
- * Creates or updates the signed-in user's review for one service (and their reviewer profile).
- * $photo: null = keep, '' = remove, stem = replace.  Returns [review row, wasNew].
+ * Who is writing: an account holder or a guest.
+ *   ['id' => reviewer id, 'email' => '', 'verified' => 0|1, 'guest' => bool, 'hash' => guest cookie hash|null]
  */
-function ttt_review_save(array $user, string $displayName, array $clean, ?string $photo): array
+function ttt_review_owner_user(array $user): array
+{
+    return ['id' => $user['id'], 'email' => (string) $user['email'], 'verified' => empty($user['email_verified_at']) ? 0 : 1,
+            'guest' => false, 'hash' => null, 'name' => trim($user['first_name'] . ' ' . $user['last_name'])];
+}
+
+/** Looks a guest up by the hash of their cookie token. Returns the reviewer id or null. */
+function ttt_review_guest_find(PDO $pdo, string $hash): ?string
+{
+    $st = $pdo->prepare('SELECT id FROM reviewers WHERE guest_hash = ?');
+    $st->execute([$hash]);
+    $id = $st->fetchColumn();
+    return $id ? (string) $id : null;
+}
+
+/** true when ANOTHER reviewer already used this phone number for a review of this service. */
+function ttt_review_phone_conflict(string $phone, string $service, string $ownerId): bool
+{
+    $st = ttt_reviews_db()->prepare('SELECT 1 FROM reviews r JOIN reviewers v ON v.id = r.reviewer_id WHERE v.phone_key = ? AND r.service = ? AND v.id <> ? LIMIT 1');
+    $st->execute([ttt_review_phone_key($phone), $service, $ownerId]);
+    return (bool) $st->fetchColumn();
+}
+
+/**
+ * Creates or updates the owner's review for one service (and their reviewer profile).
+ * $contact: ['phone' => ..., 'location' => ...].  $photo: null = keep, '' = remove, stem = replace.  Returns [review row, wasNew].
+ */
+function ttt_review_save(array $owner, string $displayName, array $contact, array $clean, ?string $photo): array
 {
     $pdo = ttt_reviews_db();
     $now = ttt_review_now();
@@ -376,36 +463,36 @@ function ttt_review_save(array $user, string $displayName, array $clean, ?string
     $wasNew = false;
     $pdo->exec('BEGIN IMMEDIATE');
     try {
-        $reviewer = ttt_reviewer_find($pdo, $user['id']);
-        $verified = empty($user['email_verified_at']) ? 0 : 1;
+        $reviewer = ttt_reviewer_find($pdo, $owner['id']);
         if (!$reviewer) {
-            $pdo->prepare('INSERT INTO reviewers (id, display_name, email, email_verified, photo, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
-                ->execute([$user['id'], $displayName, $user['email'], $verified, $photo ?: null, $now, $now]);
+            $pdo->prepare('INSERT INTO reviewers (id, display_name, email, email_verified, photo, phone, phone_key, location, guest_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute([$owner['id'], $displayName, $owner['email'], $owner['verified'], $photo ?: null, $contact['phone'], ttt_review_phone_key($contact['phone']), $contact['location'], $owner['hash'], $now, $now]);
         } else {
             $oldPhoto = $reviewer['photo'];
             $newPhoto = $photo === null ? $reviewer['photo'] : ($photo === '' ? null : $photo);
-            $pdo->prepare('UPDATE reviewers SET display_name = ?, email = ?, email_verified = ?, photo = ?, updated_at = ? WHERE id = ?')
-                ->execute([$displayName, $user['email'], $verified, $newPhoto, $now, $user['id']]);
+            $pdo->prepare('UPDATE reviewers SET display_name = ?, email = ?, email_verified = ?, photo = ?, phone = ?, phone_key = ?, location = ?, updated_at = ? WHERE id = ?')
+                ->execute([$displayName, $owner['email'], $owner['verified'], $newPhoto, $contact['phone'], ttt_review_phone_key($contact['phone']), $contact['location'], $now, $owner['id']]);
             if ($newPhoto === $oldPhoto) {
                 $oldPhoto = null;                                   // nothing to clean up
             }
         }
 
         $st = $pdo->prepare('SELECT * FROM reviews WHERE reviewer_id = ? AND service = ?');
-        $st->execute([$user['id'], $clean['service']]);
+        $st->execute([$owner['id'], $clean['service']]);
         $existing = $st->fetch();
         if ($existing) {
             $pdo->prepare('UPDATE reviews SET rating = ?, title = ?, body = ?, updated_at = ? WHERE id = ?')
                 ->execute([$clean['rating'], $clean['title'], $clean['body'], $now, $existing['id']]);
             $publicId = $existing['public_id'];
-            ttt_review_log($pdo, $publicId, 'edited', 'user', 'Rating ' . $clean['rating']);
+            ttt_review_log($pdo, $publicId, 'edited', $owner['guest'] ? 'guest' : 'user', 'Rating ' . $clean['rating']);
         } else {
             $wasNew = true;
             $publicId = ttt_review_new_id();
-            $status = TTT_REVIEWS_AUTO_PUBLISH ? 'published' : 'pending';
+            $auto = $owner['guest'] ? TTT_REVIEWS_GUEST_AUTO_PUBLISH : TTT_REVIEWS_AUTO_PUBLISH;
+            $status = $auto ? 'published' : 'pending';
             $pdo->prepare('INSERT INTO reviews (public_id, reviewer_id, service, rating, title, body, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
-                ->execute([$publicId, $user['id'], $clean['service'], $clean['rating'], $clean['title'], $clean['body'], $status, $now, $now]);
-            ttt_review_log($pdo, $publicId, 'created', 'user', 'Rating ' . $clean['rating'] . ', ' . $status);
+                ->execute([$publicId, $owner['id'], $clean['service'], $clean['rating'], $clean['title'], $clean['body'], $status, $now, $now]);
+            ttt_review_log($pdo, $publicId, 'created', $owner['guest'] ? 'guest' : 'user', 'Rating ' . $clean['rating'] . ', ' . $status . ($owner['guest'] ? ', no account' : ''));
         }
         $pdo->exec('COMMIT');
     } catch (Throwable $e) {
@@ -416,7 +503,7 @@ function ttt_review_save(array $user, string $displayName, array $clean, ?string
     return [ttt_review_get($publicId), $wasNew];
 }
 
-/** Deletes one review of the signed-in user. The reviewer profile (and photo) goes with their last review. */
+/** Deletes one review of its owner (account holder or guest). The reviewer profile (and photo) goes with their last review. */
 function ttt_review_delete_own(string $userId, string $publicId): bool
 {
     $pdo = ttt_reviews_db();
@@ -486,7 +573,7 @@ function ttt_reviews_delete_user(string $userId): void
 /*  Reading                                                            */
 /* ------------------------------------------------------------------ */
 
-const TTT_REVIEW_SELECT = 'SELECT r.*, v.display_name, v.email, v.email_verified, v.photo, v.created_at AS reviewer_since
+const TTT_REVIEW_SELECT = 'SELECT r.*, v.display_name, v.email, v.email_verified, v.photo, v.phone, v.location, v.guest_hash, v.created_at AS reviewer_since
                            FROM reviews r JOIN reviewers v ON v.id = r.reviewer_id';
 
 function ttt_review_get(string $publicId): ?array
@@ -496,7 +583,7 @@ function ttt_review_get(string $publicId): ?array
     return $st->fetch() ?: null;
 }
 
-/** What visitors may see about a review (no e-mail, no internal ids). */
+/** What visitors may see about a review (no e-mail, no phone number, no internal ids). */
 function ttt_review_public(array $r): array
 {
     return [
@@ -509,7 +596,8 @@ function ttt_review_public(array $r): array
         'body'         => $r['body'],
         'service'      => $r['service'],
         'serviceLabel' => TTT_REVIEW_SERVICES[$r['service']] ?? '',
-        'verified'     => (bool) $r['email_verified'],
+        'verified'     => true,                              // every posted review carries the "Verified" badge
+        'location'     => (string) $r['location'],
         'date'         => $r['created_at'],
     ];
 }
@@ -571,7 +659,8 @@ function ttt_reviews_person(string $publicId): ?array
         'name'       => $rows[0]['display_name'],
         'photo'      => ttt_review_photo_url($rows[0]['photo'], true),
         'photoLarge' => ttt_review_photo_url($rows[0]['photo'], false),
-        'verified'   => (bool) $rows[0]['email_verified'],
+        'verified'   => true,
+        'location'   => (string) $rows[0]['location'],
         'since'      => $rows[0]['reviewer_since'],
         'count'      => count($rows),
         'average'    => round($sum / count($rows), 1),
@@ -579,20 +668,24 @@ function ttt_reviews_person(string $publicId): ?array
     ];
 }
 
-/** The signed-in user's own reviews (any status) + profile, for the review form. */
-function ttt_reviews_mine(array $user): array
+/** The owner's own reviews (any status) + saved profile, for the review form. $ownerId '' = a guest with no reviews yet. */
+function ttt_reviews_mine(string $ownerId, string $defaultName = ''): array
 {
     $pdo = ttt_reviews_db();
-    $reviewer = ttt_reviewer_find($pdo, $user['id']);
-    $st = $pdo->prepare(TTT_REVIEW_SELECT . ' WHERE r.reviewer_id = ? ORDER BY r.created_at DESC');
-    $st->execute([$user['id']]);
+    $reviewer = $ownerId !== '' ? ttt_reviewer_find($pdo, $ownerId) : null;
     $mine = [];
-    foreach ($st->fetchAll() as $r) {
-        $mine[] = ttt_review_public($r) + ['status' => $r['status']];
+    if ($reviewer) {
+        $st = $pdo->prepare(TTT_REVIEW_SELECT . ' WHERE r.reviewer_id = ? ORDER BY r.created_at DESC');
+        $st->execute([$ownerId]);
+        foreach ($st->fetchAll() as $r) {
+            $mine[] = ttt_review_public($r) + ['status' => $r['status']];
+        }
     }
     return [
         'profile' => [
-            'displayName' => $reviewer['display_name'] ?? trim($user['first_name'] . ' ' . $user['last_name']),
+            'displayName' => $reviewer['display_name'] ?? $defaultName,
+            'phone'       => $reviewer['phone'] ?? '',
+            'location'    => $reviewer['location'] ?? '',
             'photo'       => $reviewer ? ttt_review_photo_url($reviewer['photo'], false) : null,
         ],
         'reviews' => $mine,
@@ -609,6 +702,9 @@ function ttt_review_admin_row(array $r): array
         'id'           => $r['public_id'],
         'name'         => $r['display_name'],
         'email'        => $r['email'],
+        'phone'        => (string) $r['phone'],
+        'location'     => (string) $r['location'],
+        'guest'        => $r['guest_hash'] !== null && $r['guest_hash'] !== '',
         'verified'     => (bool) $r['email_verified'],
         'photo'        => ttt_review_photo_url($r['photo'], true),
         'photoLarge'   => ttt_review_photo_url($r['photo'], false),
@@ -630,7 +726,7 @@ function ttt_review_admin_row(array $r): array
 function ttt_reviews_admin_list(): array
 {
     $pdo = ttt_reviews_db();
-    $rows = $pdo->query('SELECT r.*, v.display_name, v.email, v.email_verified, v.photo, v.created_at AS reviewer_since,
+    $rows = $pdo->query('SELECT r.*, v.display_name, v.email, v.email_verified, v.photo, v.phone, v.location, v.guest_hash, v.created_at AS reviewer_since,
                                 (SELECT COUNT(*) FROM reviews x WHERE x.reviewer_id = r.reviewer_id) AS reviewer_reviews
                          FROM reviews r JOIN reviewers v ON v.id = r.reviewer_id ORDER BY r.created_at DESC, r.id DESC')->fetchAll();
     $stats = ['total' => count($rows), 'published' => 0, 'pending' => 0, 'hidden' => 0, 'average' => 0, 'week' => 0];
@@ -672,7 +768,7 @@ function ttt_review_admin_set_status(string $publicId, string $status): bool
 }
 
 /**
- * Admin edit. $in: name, rating, service, title, body, status, adminNote, removePhoto.
+ * Admin edit. $in: name, location, rating, service, title, body, status, adminNote, removePhoto.
  * Returns [row|null, errors].
  */
 function ttt_review_admin_update(string $publicId, array $in): array
@@ -686,6 +782,10 @@ function ttt_review_admin_update(string $publicId, array $in): array
     $name = '';
     if ($m = ttt_review_clean_name(is_string($in['name'] ?? null) ? $in['name'] : '', $name)) {
         $errors['name'] = $m;
+    }
+    $location = '';
+    if ($m = ttt_review_clean_location(is_string($in['location'] ?? null) ? $in['location'] : '', $location, false)) {
+        $errors['location'] = $m;
     }
     $status = is_string($in['status'] ?? null) ? $in['status'] : '';
     if (!isset(TTT_REVIEW_STATUSES[$status])) {
@@ -716,7 +816,10 @@ function ttt_review_admin_update(string $publicId, array $in): array
         if ($name !== $cur['display_name']) {
             $changed[] = 'name';
         }
-        $edited = $changed && array_diff($changed, ['name']) ? 1 : (int) $cur['edited_by_admin'];
+        if ($location !== (string) $cur['location']) {
+            $changed[] = 'location';
+        }
+        $edited = $changed && array_diff($changed, ['name', 'location']) ? 1 : (int) $cur['edited_by_admin'];
         $pdo->prepare('UPDATE reviews SET rating = ?, service = ?, title = ?, body = ?, status = ?, admin_note = ?, edited_by_admin = ?, updated_at = ? WHERE id = ?')
             ->execute([$clean['rating'], $clean['service'], $clean['title'], $clean['body'], $status, $note, $edited, ttt_review_now(), $cur['id']]);
         $newPhoto = $removePhoto ? null : $cur['photo'];
@@ -724,8 +827,8 @@ function ttt_review_admin_update(string $publicId, array $in): array
             $oldPhoto = $cur['photo'];
             $changed[] = 'photo removed';
         }
-        $pdo->prepare('UPDATE reviewers SET display_name = ?, photo = ?, updated_at = ? WHERE id = ?')
-            ->execute([$name, $newPhoto, ttt_review_now(), $cur['reviewer_id']]);
+        $pdo->prepare('UPDATE reviewers SET display_name = ?, location = ?, photo = ?, updated_at = ? WHERE id = ?')
+            ->execute([$name, $location, $newPhoto, ttt_review_now(), $cur['reviewer_id']]);
         if ($status !== $cur['status']) {
             $changed[] = 'status ' . $cur['status'] . ' -> ' . $status;
         }

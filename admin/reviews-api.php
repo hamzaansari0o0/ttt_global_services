@@ -4,7 +4,7 @@
  *   GET  ?action=list                                          -> {reviews[], stats, services, statuses}
  *   GET  ?action=log&id=rv_...                                 -> {log[]}
  *   POST ?action=status  id, status(published|pending|hidden)  header: X-CSRF-Token
- *   POST ?action=update  id, name, rating, service, title, body, status, adminNote, removePhoto
+ *   POST ?action=update  id, name, location, rating, service, title, body, status, adminNote, removePhoto
  *   POST ?action=delete  id
  */
 require dirname(__DIR__) . '/api/lib/bootstrap.php';

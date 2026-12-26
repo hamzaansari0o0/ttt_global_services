@@ -3,7 +3,7 @@
  * Adds a "Customer reviews" section right above the footer of the home page:
  *   - rating summary (average, distribution) + list of published reviews with "show more" and filters
  *   - click on a reviewer's photo / name -> pop-up with the big picture, the full review and their other reviews
- *   - "Write a review" form for signed-in members: stars, comment, optional profile photo (shown as a circle)
+ *   - "Write a review" form open to everyone (account optional): stars, comment, location, private phone number, optional profile photo (shown as a circle)
  * Data comes from /api/reviews.php (SQLite database). Works with the Next.js static export: the section is added AFTER
  * React has hydrated (so it can never cause a hydration mismatch) and is removed again when the visitor leaves the home page.
  */
@@ -18,7 +18,6 @@
   var RATING_WORDS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
   var COLORS = ['#c8102e', '#d9480f', '#b7791f', '#2f855a', '#2b6cb0', '#6b46c1', '#b83280', '#0f766e'];
   var SIGNIN = '/signin/?next=' + encodeURIComponent('/?review=1#reviews');
-  var SIGNUP = '/signup/?next=' + encodeURIComponent('/?review=1#reviews');
 
   var CSS = [
     '.rvw{padding:84px 0 96px;background:#fff;color:#151d2d;border-top:1px solid #edf0f4}',
@@ -83,6 +82,10 @@
     '.rvw-who{min-width:0;flex:1}',
     '.rvw-name{display:block;max-width:100%;font-size:16px;font-weight:700;color:#151d2d;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.rvw-name:hover{color:#e1000a}',
+    '.rvw-loc{display:flex;align-items:center;gap:4px;margin-top:2px;max-width:100%;font-size:12.5px;color:#6b7280;line-height:1.3}',
+    '.rvw-loc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.rvm-side .rvw-loc{justify-content:center;margin-bottom:2px;font-size:13.5px}',
+    '.rvw-loc svg{flex:0 0 13px;width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}',
     '.rvw-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:3px;font-size:12.5px;color:#6b7280}',
     '.rvw-ver{display:inline-flex;align-items:center;gap:4px;color:#0b6bcb;font-weight:600}',
     '.rvw-ver svg{width:14px;height:14px;fill:currentColor}',
@@ -143,7 +146,7 @@
     '.rvf{margin:0 0 18px;border:0;padding:0;min-width:0}',
     '.rvf label,.rvf legend{display:block;margin:0 0 7px;padding:0;font-size:14px;font-weight:700;color:#151d2d}',
     '.rvf label small,.rvf legend small{font-weight:500;color:#6b7280}',
-    '.rvf input[type=text],.rvf select,.rvf textarea{display:block;width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid #d9dee5;background:#fff;color:#151d2d;font:inherit;font-size:15px;line-height:1.5;transition:border-color .2s,box-shadow .2s}',
+    '.rvf input[type=text],.rvf input[type=tel],.rvf select,.rvf textarea{display:block;width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid #d9dee5;background:#fff;color:#151d2d;font:inherit;font-size:15px;line-height:1.5;transition:border-color .2s,box-shadow .2s}',
     '.rvf textarea{min-height:130px;resize:vertical}',
     '.rvf input:focus,.rvf select:focus,.rvf textarea:focus{outline:none;border-color:#e1000a;box-shadow:0 0 0 4px rgba(225,0,10,.12)}',
     '.rvf.has-err input,.rvf.has-err select,.rvf.has-err textarea{border-color:#d92d20;background:#fffafa}',
@@ -214,6 +217,7 @@
     x: 'M18 6 6 18M6 6l12 12',
     user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
     lock: 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5z',
+    pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
     chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
     badge: 'M12 1.8 14.5 4l3.3-.3.9 3.2 2.9 1.6-1 3.1 1 3.1-2.9 1.6-.9 3.2-3.3-.3L12 22.2 9.5 20l-3.3.3-.9-3.2-2.9-1.6 1-3.1-1-3.1 2.9-1.6.9-3.2L9.5 4 12 1.8Zm-1.2 13.6 5-5-1.2-1.2-3.8 3.8-1.6-1.6-1.2 1.2 2.8 2.8Z'
   };
@@ -269,7 +273,7 @@
     return document.createTextNode(initials(r.name));
   }
   function verifiedBadge() {
-    return el('span', { class: 'rvw-ver', title: 'This member has confirmed their e-mail address' }, [svg('badge'), 'Verified']);
+    return el('span', { class: 'rvw-ver', title: 'Verified review' }, [svg('badge'), 'Verified']);
   }
   function api(url, opts) {
     return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, opts || {}))
@@ -288,7 +292,7 @@
     var h2 = el('h2', { id: 'rvw-title', class: 'rvw-h2 font-heading' }, ['What Our ', el('span', { text: 'Community' }), ' Says']);
     var head = el('header', { class: 'rvw-head' }, [
       el('span', { class: 'rvw-badge', text: 'CUSTOMER REVIEWS' }), h2,
-      el('p', { class: 'rvw-sub', text: 'Honest feedback from people who have studied, traded and travelled with TTT Global Services. Every review is written by a signed-in member.' })]);
+      el('p', { class: 'rvw-sub', text: 'Honest feedback from people who have studied, traded and travelled with TTT Global Services. Anyone who has used our services can leave a review.' })]);
     refs.summary = el('aside', { class: 'rvw-summary', 'aria-label': 'Rating summary' });
     refs.filters = el('div', { class: 'rvw-filters', role: 'group', 'aria-label': 'Filter reviews by service' });
     refs.active = el('div', { class: 'rvw-active', hidden: true });
@@ -325,7 +329,7 @@
     write.addEventListener('click', function () { openForm(write); });
     cta.appendChild(write);
     var trust = el('ul', { class: 'rvw-trust' });
-    ['Reviews are posted by signed-in members only.', 'A “Verified” badge means the member confirmed their e-mail address.'].forEach(function (t) {
+    ['Reviews are posted by real customers. No account is needed.', 'Phone numbers are kept private and never shown on this website.'].forEach(function (t) {
       trust.appendChild(el('li', null, [svg('check'), t]));
     });
     cta.appendChild(trust);
@@ -353,6 +357,8 @@
     } else act.hidden = true;
   }
 
+  function locNode(loc) { return loc ? el('div', { class: 'rvw-loc' }, [svg('pin'), el('span', { text: loc })]) : null; }
+
   function card(r) {
     var av = el('button', { type: 'button', class: 'rvw-av', 'aria-label': 'Open ' + r.name + '’s profile and reviews', 'aria-haspopup': 'dialog' }, [avatarNode(r, false)]);
     if (!r.photo) av.style.background = colorOf(r.name);
@@ -361,7 +367,7 @@
     name.addEventListener('click', function () { openPerson(r.id, name); });
     var meta = el('div', { class: 'rvw-meta' }, [r.verified ? verifiedBadge() : null, el('time', { datetime: r.date, text: fmtDate(r.date) })]);
     var c = el('article', { class: 'rvw-card' });
-    c.appendChild(el('div', { class: 'rvw-card-top' }, [av, el('div', { class: 'rvw-who' }, [name, meta])]));
+    c.appendChild(el('div', { class: 'rvw-card-top' }, [av, el('div', { class: 'rvw-who' }, [name, locNode(r.location), meta])]));
     c.appendChild(el('div', { class: 'rvw-row' }, [stars(r.rating, 17), el('span', { class: 'rvw-svc', text: SERVICES[r.service] || r.serviceLabel })]));
     if (r.title) c.appendChild(el('h3', { class: 'rvw-title', text: r.title }));
     c.appendChild(el('p', { class: 'rvw-body', text: r.body }));
@@ -467,6 +473,7 @@
     var pic = el('div', { class: 'rvm-pic' }, [avatarNode({ name: p.name, photoLarge: p.photoLarge, photo: p.photo }, true)]);
     if (!p.photoLarge) pic.style.background = colorOf(p.name);
     var side = el('div', { class: 'rvm-side' }, [pic, el('h3', { class: 'rvm-pname', text: p.name }),
+      p.location ? el('div', { class: 'rvw-loc' }, [svg('pin'), el('span', { text: p.location })]) : null,
       p.verified ? el('p', { class: 'rvm-pmeta' }, [verifiedBadge()]) : null,
       el('p', { class: 'rvm-pmeta', text: 'Reviewing since ' + fmtMonth(p.since) }),
       el('div', { class: 'rvm-pavg' }, [stars(p.average, 18), el('span', { text: p.average.toFixed(1) + ' · ' + plural(p.count, 'review') })])]);
@@ -503,19 +510,9 @@
       if (!j.ok) { holder.innerHTML = ''; holder.appendChild(el('p', { text: j.message || 'Reviews are temporarily unavailable.' })); return; }
       S.me = j;
       holder.className = ''; holder.innerHTML = '';
-      if (!j.authenticated) signInPrompt(holder); else showForm(holder);
+      showForm(holder);
     });
   }
-  function signInPrompt(holder) {
-    holder.className = 'rvm-state';
-    holder.appendChild(el('span', { class: 'ico info' }, [svg('lock')]));
-    holder.appendChild(el('h2', { text: 'Sign in to write a review' }));
-    holder.appendChild(el('p', { text: 'To keep our reviews genuine, only signed-in members can post. It takes less than a minute to create a free account.' }));
-    holder.appendChild(el('a', { class: 'rvw-btn', href: SIGNIN, text: 'Sign in' }));
-    holder.appendChild(el('a', { class: 'rvw-btn rvw-btn-line', href: SIGNUP, text: 'Create a free account' }));
-  }
-
-
   /* ---------- profile-photo cropper: drag + zoom the picture inside a circle ---------- */
   var CROP_OUT = 640;
   function openCropper(file, startState, onDone) {
@@ -651,7 +648,9 @@
     var text = el('textarea', { id: 'rvf-body', name: 'body', maxlength: '1000', placeholder: 'What did you like? What could be better? Tell others what it was really like.', rows: '5' });
     var count = el('span', { text: '0 / 1000' });
     var tip = el('span', { text: 'At least 20 characters' });
-    var nameIn = el('input', { id: 'rvf-name', name: 'displayName', type: 'text', maxlength: '60', autocomplete: 'name' }); nameIn.value = me.profile.displayName;
+    var nameIn = el('input', { id: 'rvf-name', name: 'displayName', type: 'text', maxlength: '60', autocomplete: 'name', placeholder: 'e.g. Ayesha Rahman' }); nameIn.value = me.profile.displayName || '';
+    var locIn = el('input', { id: 'rvf-location', name: 'location', type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'e.g. Lahore, Pakistan' }); locIn.value = me.profile.location || '';
+    var phoneIn = el('input', { id: 'rvf-phone', name: 'phone', type: 'tel', inputmode: 'tel', maxlength: '24', autocomplete: 'tel', placeholder: 'e.g. +92 300 1234567' }); phoneIn.value = me.profile.phone || '';
     var hp = el('div', { class: 'rvf-hp', 'aria-hidden': 'true' }, [el('input', { type: 'text', name: 'website', tabindex: '-1', autocomplete: 'off' })]);
 
     /* star picker */
@@ -719,7 +718,7 @@
     var submit = el('button', { type: 'submit', class: 'rvw-btn' }, [el('span', { class: 'rvf-spin', 'aria-hidden': 'true' }), el('span', { 'data-lbl': '1', text: 'Post review' })]);
     var delBtn = el('button', { type: 'button', class: 'rvf-delete', text: 'Delete my review', hidden: true });
     var headTitle = el('h2', { text: 'Share your experience' });
-    var headSub = el('p', { text: 'Your honest review helps others choose. It will appear on this page with your name and photo.' });
+    var headSub = el('p', { text: 'Your honest review helps others choose. It will appear on this page with your name, location and photo.' });
     var form = el('form', { novalidate: true }, [
       alertBox,
       group('What is your review about?', fService, 'service'),
@@ -728,10 +727,12 @@
       group('Your review', text, 'body', el('div', { class: 'rvf-hint' }, [tip, count])),
       el('div', { class: 'rvf', 'data-f': 'photo' }, [el('label', { for: 'rvf-photo' }, ['Profile photo ', el('small', { text: '(optional)' })]),
         el('div', { class: 'rvf-photo' }, [pic, el('div', { class: 'rvf-photo-side' }, [el('div', { class: 'rvf-photo-btns' }, [btnPick, btnAdjust, btnRemove]), el('small', { text: 'Shown as a circle next to your review. After choosing a photo you can drag and zoom it into place. JPG, PNG or WEBP.' })])]), fileIn, photoErr]),
-      group('Name shown with your review', nameIn, 'displayName'),
+      group('Your name', nameIn, 'displayName', null, '(shown with your review)'),
+      group('Where are you from?', locIn, 'location', null, '(city / country, shown with your review)'),
+      group('Phone number', phoneIn, 'phone', el('div', { class: 'rvf-hint' }, [el('span', { text: 'Private: only our team can see it. It is never shown on the website.' })])),
       hp,
       el('div', { class: 'rvf-actions' }, [submit, delBtn]),
-      el('p', { class: 'rvf-priv', text: 'Your e-mail address is never shown. Please do not include links or personal contact details.' })]);
+      el('p', { class: 'rvf-priv', text: 'Your phone number stays private. Please do not include links or contact details in your review.' })]);
     wrap.appendChild(el('div', { class: 'rvm-fhead' }, [headTitle, headSub]));
     wrap.appendChild(form);
 
@@ -745,7 +746,7 @@
         submit.querySelector('[data-lbl]').textContent = 'Update review'; delBtn.hidden = false;
       } else {
         if (loadedFor && mine[loadedFor]) { setRating(0); title.value = ''; text.value = ''; }
-        headTitle.textContent = 'Share your experience'; headSub.textContent = 'Your honest review helps others choose. It will appear on this page with your name and photo.';
+        headTitle.textContent = 'Share your experience'; headSub.textContent = 'Your honest review helps others choose. It will appear on this page with your name, location and photo.';
         submit.querySelector('[data-lbl]').textContent = 'Post review'; delBtn.hidden = true;
       }
       loadedFor = k; updCount();
@@ -792,10 +793,13 @@
       if (!rating) flag('rating', 'Please choose a star rating.', starBtns[0]);
       if (text.value.trim().length < 20) flag('body', text.value.trim() ? 'Please write at least 20 characters so others get a useful picture.' : 'Please write a few words about your experience.', text);
       if (nameIn.value.trim().length < 2) flag('displayName', 'Please enter the name to show with your review.', nameIn);
+      if (locIn.value.trim().length < 2) flag('location', 'Please tell us where you are from, for example Lahore, Pakistan.', locIn);
+      var pd = phoneIn.value.replace(/[\s().\-+]/g, '');
+      if (!/^\d{7,15}$/.test(pd)) flag('phone', phoneIn.value.trim() ? 'Please enter a valid phone number, for example +92 300 1234567.' : 'Please enter your phone number. It is never shown on the website.', phoneIn);
       if (bad) { alertBox.textContent = 'Please correct the highlighted fields.'; if (firstBad) firstBad.focus(); return; }
       var fd = new FormData();
       fd.append('service', fService.value); fd.append('rating', String(rating)); fd.append('title', title.value); fd.append('body', text.value);
-      fd.append('displayName', nameIn.value); fd.append('website', hp.firstChild.value);
+      fd.append('displayName', nameIn.value); fd.append('location', locIn.value); fd.append('phone', phoneIn.value); fd.append('website', hp.firstChild.value);
       if (photoFile) fd.append('photo', photoFile.file, (photoFile.file.name || 'profile.jpg'));
       else if (removePhoto) fd.append('removePhoto', '1');
       submit.disabled = true; submit.classList.add('is-busy'); submit.querySelector('[data-lbl]').textContent = 'Saving…';
@@ -807,7 +811,6 @@
           S.service = ''; S.rating = 0; reload();
           return;
         }
-        if (j._status === 401 || j.signedOut) { holder.innerHTML = ''; signInPrompt(holder); return; }
         if (j.csrf) { alertBox.textContent = j.message; return; }
         var shown = false, firstBadNode = null;
         Object.keys(j.errors || {}).forEach(function (k) {
