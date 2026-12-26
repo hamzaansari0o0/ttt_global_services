@@ -299,6 +299,12 @@ try {
             ttt_update_records(TTT_USERS_STORE, function (array $users) use ($id) {
                 return array_values(array_filter($users, function ($u) use ($id) { return ($u['id'] ?? '') !== $id; }));
             });
+            try {                                              // their reviews and profile photo go with the account
+                require_once __DIR__ . '/lib/reviews.php';
+                ttt_reviews_delete_user($id);
+            } catch (Throwable $e) {
+                error_log('[ttt-accounts] review cleanup failed: ' . $e->getMessage());
+            }
             ttt_user_logout();
             ttt_json(['ok' => true, 'message' => 'Your account has been deleted.']);
         }

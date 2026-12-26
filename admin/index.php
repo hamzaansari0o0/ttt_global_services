@@ -6,7 +6,7 @@
 require dirname(__DIR__) . '/api/lib/bootstrap.php';
 require dirname(__DIR__) . '/api/lib/auth.php';
 
-const ADMIN_ASSET_VERSION = '5';
+const ADMIN_ASSET_VERSION = '6';
 
 // A link inside an old page (shown in the dashboard frame) pointed back to /admin/:
 // open the dashboard in the whole window instead of nesting it inside the frame.
@@ -63,6 +63,17 @@ if ($loggedIn) {
         $tabs[$id] = ['group' => 'Submissions', 'kind' => 'form', 'label' => $f['admin_tab'] ?? $f['title'] ?? $id,
                       'sub' => ($f['title'] ?? '') . ' · submitted from the website'];
     }
+    $pendingReviews = 0;
+    try {
+        require_once dirname(__DIR__) . '/api/lib/reviews.php';
+        if (ttt_reviews_available()) {
+            $pendingReviews = (int) ttt_reviews_db()->query("SELECT COUNT(*) FROM reviews WHERE status = 'pending'")->fetchColumn();
+        }
+    } catch (Throwable $e) {
+        error_log('[ttt-admin] review count failed: ' . $e->getMessage());
+    }
+    $tabs['reviews'] = ['group' => 'Customer feedback', 'kind' => 'reviews', 'label' => 'Reviews', 'tag' => $pendingReviews ?: '',
+                        'sub' => 'Ratings and comments posted by signed-in visitors · edit, hide or delete'];
     foreach ([
         'courses'        => ['Courses', 'courses/'],
         'tours'          => ['Tours', 'tours/'],
@@ -90,6 +101,7 @@ $v = '?v=' . ADMIN_ASSET_VERSION;
 <title><?= $loggedIn ? 'Admin Dashboard' : 'Admin Login' ?> | TTT Global Services</title>
 <link rel="icon" href="/favicon.png">
 <link rel="stylesheet" href="assets/admin.css<?= $v ?>">
+<?php if ($loggedIn && $current['kind'] === 'reviews'): ?><link rel="stylesheet" href="assets/admin-reviews.css<?= $v ?>"><?php endif; ?>
 </head>
 <?php if (!$loggedIn): ?>
 <body class="login-page">
@@ -121,7 +133,7 @@ $v = '?v=' . ADMIN_ASSET_VERSION;
   </main>
 </body>
 <?php unset($_SESSION['last_user']); else: ?>
-<body class="dash<?= $current['kind'] === 'legacy' ? ' dash-legacy' : '' ?>" data-csrf="<?= admin_e($csrf) ?>" data-form="<?= $current['kind'] === 'form' ? admin_e($tab) : '' ?>">
+<body class="dash<?= $current['kind'] === 'legacy' ? ' dash-legacy' : '' ?><?= $current['kind'] === 'reviews' ? ' dash-reviews' : '' ?>" data-csrf="<?= admin_e($csrf) ?>" data-form="<?= $current['kind'] === 'form' ? admin_e($tab) : '' ?>">
   <aside class="sidebar" id="sidebar">
     <div class="side-brand">
       <img src="/ttt-final-logo.png" alt="" width="40" height="40">
@@ -134,6 +146,7 @@ $v = '?v=' . ADMIN_ASSET_VERSION;
         <?php endif; ?>
         <a href="?tab=<?= admin_e($id) ?>" class="side-link<?= $id === $tab ? ' active' : '' ?>"<?= $id === $tab ? ' aria-current="page"' : '' ?>>
           <span class="side-ico" aria-hidden="true"></span><span class="side-text"><?= admin_e($t['label']) ?></span>
+          <?php if (!empty($t['tag'])): ?><em class="side-tag" title="Waiting for approval"><?= admin_e((string) $t['tag']) ?></em><?php endif; ?>
         </a>
       <?php endforeach; ?>
     </nav>
@@ -165,6 +178,53 @@ $v = '?v=' . ADMIN_ASSET_VERSION;
       <iframe class="legacy-frame" src="/admin/<?= admin_e($current['path']) ?>?embed=1" title="<?= admin_e($current['label']) ?>"></iframe>
     </section>
   </div>
+    <?php elseif ($current['kind'] === 'reviews'): ?>
+    <section class="stats stats-5" aria-label="Review summary">
+      <div class="stat"><span>Total reviews</span><strong id="rvStatTotal">&ndash;</strong></div>
+      <div class="stat"><span>Published</span><strong id="rvStatPublished">&ndash;</strong></div>
+      <div class="stat"><span>Pending approval</span><strong id="rvStatPending">&ndash;</strong></div>
+      <div class="stat"><span>Hidden</span><strong id="rvStatHidden">&ndash;</strong></div>
+      <div class="stat"><span>Average rating</span><strong id="rvStatAvg">&ndash;</strong></div>
+    </section>
+
+    <section class="panel">
+      <div class="rv-tabs" id="rvTabs" role="tablist" aria-label="Filter reviews by status"></div>
+      <div class="toolbar">
+        <div class="search">
+          <input type="search" id="rvSearch" placeholder="Search by name, e-mail, headline or comment..." aria-label="Search reviews">
+        </div>
+        <select id="rvService" aria-label="Filter by service"><option value="">All services</option></select>
+        <select id="rvRating" aria-label="Filter by rating">
+          <option value="">All ratings</option>
+          <option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option>
+          <option value="2">2 stars</option><option value="1">1 star</option>
+        </select>
+        <button class="btn btn-ghost" id="rvRefresh" type="button">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table class="table rv-table">
+          <thead><tr>
+            <th scope="col">Reviewer</th><th scope="col">Rating</th><th scope="col">Review</th>
+            <th scope="col">Date</th><th scope="col">Status</th><th scope="col" class="col-actions">Actions</th>
+          </tr></thead>
+          <tbody id="rvBody"><tr><td class="empty" colspan="6">Loading reviews&hellip;</td></tr></tbody>
+        </table>
+      </div>
+      <p class="table-foot" id="rvFoot"></p>
+    </section>
+  </div>
+
+  <div class="drawer-backdrop" id="rvBackdrop" hidden></div>
+  <aside class="drawer" id="rvDrawer" role="dialog" aria-modal="true" aria-labelledby="rvDrawerTitle" hidden>
+    <div class="drawer-head">
+      <div>
+        <span class="drawer-kicker" id="rvDrawerId"></span>
+        <h2 id="rvDrawerTitle">Review</h2>
+      </div>
+      <button class="icon-btn" id="rvDrawerClose" type="button" aria-label="Close details">&times;</button>
+    </div>
+    <div class="drawer-body" id="rvDrawerBody"></div>
+  </aside>
     <?php else: ?>
     <section class="stats" aria-label="Summary">
       <div class="stat"><span>Total submissions</span><strong id="statTotal">&ndash;</strong></div>
@@ -206,6 +266,7 @@ $v = '?v=' . ADMIN_ASSET_VERSION;
     <?php endif; ?>
 
   <script src="assets/admin.js<?= $v ?>"></script>
+  <?php if ($current['kind'] === 'reviews'): ?><script src="assets/admin-reviews.js<?= $v ?>"></script><?php endif; ?>
 </body>
 <?php endif; ?>
 </html>
